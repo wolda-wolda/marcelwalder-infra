@@ -103,6 +103,16 @@
       "automerge": true
     },
     {
+      "description": "Parse SnappyMail Docker tags (e.g. v3.1.4-1) with regex versioning",
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchPackageNames": [
+        "djmaze/snappymail"
+      ],
+      "versioning": "regex:^v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(?:[.-](?<build>\\d+))?$"
+    },
+    {
       "description": "Require manual review for minor and major Docker Compose image updates",
       "matchManagers": [
         "docker-compose"

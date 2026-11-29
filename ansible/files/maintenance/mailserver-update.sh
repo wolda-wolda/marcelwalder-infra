@@ -61,19 +61,13 @@ if [ -f /opt/mailserver/docker-compose.yml ]; then
     }
 fi
 
-# 3. Reconcile SnappyMail & apply Alpine security patches inside container
+# 3. Reconcile SnappyMail (image digest pinned in GitOps Compose manifest)
 echo "[3/6] Reconciling SnappyMail..."
 if [ -f /opt/snappymail/docker-compose.yml ]; then
     docker compose -f /opt/snappymail/docker-compose.yml up -d || {
         HEALTH_OK=false
         ERROR_MSG="${ERROR_MSG}Failed to ensure SnappyMail container is running.\n"
     }
-fi
-if docker inspect snappymail >/dev/null 2>&1; then
-    docker exec snappymail sh -c 'apk update -q && apk upgrade --no-cache -q nginx libpq libecpg' >/dev/null 2>&1 || true
-    if docker exec snappymail sh -c 'ls -l /proc/$(cat /tmp/nginx.pid)/exe' 2>/dev/null | grep -q '(deleted)'; then
-        docker restart snappymail >/dev/null 2>&1 || true
-    fi
 fi
 
 # 4. Reconcile Uptime Kuma (image digest pinned in GitOps Compose manifest)
