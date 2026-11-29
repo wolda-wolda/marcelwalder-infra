@@ -186,6 +186,7 @@
     fi
   args:
     executable: /bin/bash
+  when: mail_stack_snappymail_up.changed
   changed_when: false
 
 - name: Ensure Let's Encrypt deploy renewal hooks directory exists
