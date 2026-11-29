@@ -88,7 +88,7 @@ flowchart LR
             - wg0 Admin (analytics., kuma.)"]
             Containers["Docker Engine + Compose (Digest-Pinned)
             - mailserver (docker-mailserver 17.0.0)
-            - snappymail (v3.0.1.2 on :8888)
+            - snappymail (v3.1.4-1 on :8888)
             - uptime-kuma (2.5.12 on :3001)"]
             Systemd["Systemd Timers, Watchdogs & Telemetry
             - restic backup + 5% weekly check + Kuma Push
@@ -121,7 +121,7 @@ All production containers run under Docker Engine with JSON log rotation (`max-s
 | Service / Container | Pinned Image / Version | Ports / Bind | Purpose & Key Components |
 | --- | --- | --- | --- |
 | `mailserver` | `ghcr.io/docker-mailserver/docker-mailserver:17.0.0` (`sha256:6cd2d4db...`) | Public TCP `25`, `465`, `587`, `993` | Full mail server (`Postfix`, `Dovecot`, `Rspamd`, `ManageSieve`, internal `Fail2ban`, `MTA-STS`), outbound relay via OCI Email Delivery (`smtp.email.eu-frankfurt-1.oci.oraclecloud.com:587`), `pids_limit: 512` |
-| `snappymail` | `djmaze/snappymail:v3.0.1.2` (`sha256:e2fa8e4f...`) | `127.0.0.1:8888` | Webmail UI behind `mail.marcelwalder.eu`, `mem_limit: 256m`, `pids_limit: 128`, `cap_drop: ALL` + `no-new-privileges`, `allow_admin_panel = Off`, Alpine `nginx`/`libpq`/`libecpg` kept patched |
+| `snappymail` | `djmaze/snappymail:v3.1.4-1` (`sha256:13006205...`) | `127.0.0.1:8888` | Webmail UI behind `mail.marcelwalder.eu`, `mem_limit: 256m`, `pids_limit: 128`, `cap_drop: ALL` + `no-new-privileges`, `allow_admin_panel = Off` |
 | `uptime-kuma` | `louislam/uptime-kuma:2.5.12` (`sha256:8e4b6bef...`) | `127.0.0.1:3001` | Public `/status/prod` status page (`status.marcelwalder.eu`), internal admin UI over `wg0`, SQLite state (`/opt/uptime-kuma/data/kuma.db`), SMTP email alerting & `Restic Offsite Backup` Push monitor, `mem_limit: 256m` |
 
 ### 2. Host OS, Web Server, Security & CLI Packages (`Mail-Server`)
