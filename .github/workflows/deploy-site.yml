@@ -2,11 +2,6 @@ name: Deploy Static CV Site
 
 on:
   pull_request:
-    paths:
-      - "site/**"
-      - "ansible/**"
-      - ".github/workflows/deploy-site.yml"
-      - "renovate.json"
   push:
     branches:
       - main
@@ -17,8 +12,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: deploy-site-prod
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('deploy-site-pr-{0}', github.event.pull_request.number) || 'deploy-site-prod' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -27,12 +22,40 @@ jobs:
   verify-compliance:
     name: Verify Compliance, Compose & Ansible Syntax
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
 
     steps:
+      - name: Determine whether deploy-site checks apply
+        id: scope
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            if (context.eventName !== 'pull_request') {
+              core.setOutput('run', 'true');
+              return;
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              per_page: 100
+            });
+            const relevant = files.some((f) =>
+              /^(site\/|ansible\/|\.github\/workflows\/deploy-site\.yml$|renovate\.json$)/.test(f.filename)
+            );
+            core.setOutput('run', relevant ? 'true' : 'false');
+            if (!relevant) {
+              core.info('No site/, ansible/, deploy-site.yml, or renovate.json changes; skipping checks.');
+            }
+
       - name: Checkout repository
+        if: steps.scope.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Check for external asset leaks or inline scripts
+        if: steps.scope.outputs.run == 'true'
         shell: bash
         run: |
           if grep -rnE "fonts\.googleapis\.com|fonts\.gstatic\.com|avatars\.githubusercontent\.com" site/; then
@@ -46,6 +69,7 @@ jobs:
           echo "Compliance checks passed: 100% self-hosted assets and CSP-safe scripts."
 
       - name: Validate Docker Compose manifests & immutable sha256 digest pins
+        if: steps.scope.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -64,6 +88,7 @@ jobs:
           echo "Compose syntax and @sha256 digest pin checks passed."
 
       - name: Validate Renovate JSON, Python scripts, and shell scripts
+        if: steps.scope.outputs.run == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -73,11 +98,13 @@ jobs:
           echo "JSON, Python, and Bash syntax checks passed."
 
       - name: Setup Python
+        if: steps.scope.outputs.run == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
 
       - name: Install Ansible, validate syntax, and run ansible-lint
+        if: steps.scope.outputs.run == 'true'
         run: |
           python3 -m pip install --upgrade pip
           pip install -r ansible/requirements.txt
