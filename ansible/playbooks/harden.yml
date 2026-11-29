@@ -1,6 +1,7 @@
 ---
 - name: Baseline hardening for newly provisioned Ubuntu OCI VMs
   hosts: "{{ target_hosts | default('none') }}"
+  gather_facts: false
   become: true
 
   vars:

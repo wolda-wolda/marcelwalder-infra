@@ -8,7 +8,10 @@ on:
     paths:
       - "site/**"
       - "ansible/**"
-      - ".github/workflows/deploy-site.yml"
+      - "!ansible/requirements.txt"
+      - "!ansible/.ansible-lint"
+      - "!ansible/playbooks/restore.yml"
+      - "!ansible/files/ssh/known_hosts"
   workflow_dispatch:
 
 concurrency:
@@ -34,6 +37,7 @@ jobs:
           script: |
             if (context.eventName !== 'pull_request') {
               core.setOutput('run', 'true');
+              core.setOutput('run_ansible', 'true');
               return;
             }
             const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -45,9 +49,15 @@ jobs:
             const relevant = files.some((f) =>
               /^(site\/|ansible\/|\.github\/workflows\/deploy-site\.yml$|renovate\.json$)/.test(f.filename)
             );
+            const runAnsible = files.some((f) =>
+              /^(ansible\/|\.github\/workflows\/deploy-site\.yml$)/.test(f.filename)
+            );
             core.setOutput('run', relevant ? 'true' : 'false');
+            core.setOutput('run_ansible', runAnsible ? 'true' : 'false');
             if (!relevant) {
               core.info('No site/, ansible/, deploy-site.yml, or renovate.json changes; skipping checks.');
+            } else if (!runAnsible) {
+              core.info('No ansible/ or deploy-site.yml changes; skipping Ansible lint/syntax check.');
             }
 
       - name: Checkout repository
@@ -98,15 +108,16 @@ jobs:
           echo "JSON, Python, and Bash syntax checks passed."
 
       - name: Setup Python
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run_ansible == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
+          cache: "pip"
+          cache-dependency-path: ansible/requirements.txt
 
       - name: Install Ansible, validate syntax, and run ansible-lint
-        if: steps.scope.outputs.run == 'true'
+        if: steps.scope.outputs.run_ansible == 'true'
         run: |
-          python3 -m pip install --upgrade pip
           pip install -r ansible/requirements.txt
           ansible-galaxy collection install -r ansible/requirements.yml
           cd ansible
@@ -128,41 +139,107 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect whether host hardening playbook needs to run
+      - name: Detect which playbooks and roles need to run
         id: changes
         shell: bash
         run: |
           if [ "${{ github.event_name }}" != "push" ] || [ -z "${{ github.event.before }}" ] || [[ "${{ github.event.before }}" =~ ^0+$ ]]; then
+            echo "run_site=true" >> "$GITHUB_OUTPUT"
             echo "run_harden=true" >> "$GITHUB_OUTPUT"
+            echo "harden_tags=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! git cat-file -e "${{ github.event.before }}^{commit}" 2>/dev/null; then
+            echo "run_site=true" >> "$GITHUB_OUTPUT"
             echo "run_harden=true" >> "$GITHUB_OUTPUT"
+            echo "harden_tags=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
           changed_files=$(git diff --name-only "${{ github.event.before }}" "${{ github.sha }}")
           echo "Changed files:"
           echo "$changed_files"
-          if echo "$changed_files" | grep -Eq '^(ansible/(roles/|files/(apt|backup|fail2ban|firewall|geoblock|mailserver|maintenance|monitoring|ssh|systemd)/|playbooks/harden\.yml|requirements\.ya?ml|ansible\.cfg)|\.github/workflows/deploy-site\.yml$)'; then
-            echo "run_harden=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run_harden=false" >> "$GITHUB_OUTPUT"
+
+          run_site=false
+          run_harden=false
+          harden_full=false
+          declare -A tags=()
+
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              site/*|ansible/playbooks/site.yml|ansible/files/nginx/*|ansible/files/web/*|ansible/files/systemd/99-marcelwalder-wireguard.conf)
+                run_site=true
+                ;;
+              ansible/roles/base_os/*|ansible/files/apt/*|ansible/files/systemd/99-marcelwalder-journald.conf)
+                run_harden=true
+                tags[os]=1
+                ;;
+              ansible/roles/firewall/*|ansible/files/firewall/*|ansible/files/fail2ban/*|ansible/files/geoblock/*|ansible/files/systemd/marcelwalder-geoblock*)
+                run_harden=true
+                tags[firewall]=1
+                ;;
+              ansible/roles/ssh_wireguard/*|ansible/files/ssh/50-marcelwalder-hardening.conf)
+                run_harden=true
+                tags[ssh]=1
+                tags[wireguard]=1
+                ;;
+              ansible/roles/mail_stack/*|ansible/files/mailserver/*|ansible/files/monitoring/docker-daemon.json|ansible/files/maintenance/reload-mailserver.sh|ansible/files/maintenance/mail-avatar.py)
+                run_harden=true
+                tags[mail]=1
+                ;;
+              ansible/roles/monitoring_backups/*|ansible/files/monitoring/*|ansible/files/backup/*|ansible/files/maintenance/*|ansible/files/systemd/*)
+                run_harden=true
+                tags[monitoring]=1
+                tags[backups]=1
+                ;;
+              ansible/playbooks/harden.yml)
+                run_harden=true
+                harden_full=true
+                ;;
+              ansible/ansible.cfg|ansible/inventory/*|ansible/requirements.yml)
+                run_site=true
+                run_harden=true
+                harden_full=true
+                ;;
+              ansible/requirements.txt|ansible/.ansible-lint|ansible/playbooks/restore.yml|ansible/files/ssh/known_hosts)
+                ;;
+              ansible/*)
+                run_site=true
+                run_harden=true
+                harden_full=true
+                ;;
+              *)
+                ;;
+            esac
+          done <<< "$changed_files"
+
+          harden_tags=""
+          if [ "$run_harden" = "true" ] && [ "$harden_full" = "false" ] && [ "${#tags[@]}" -gt 0 ]; then
+            harden_tags=$(printf '%s\n' "${!tags[@]}" | sort | paste -sd, -)
           fi
 
+          echo "run_site=${run_site}" >> "$GITHUB_OUTPUT"
+          echo "run_harden=${run_harden}" >> "$GITHUB_OUTPUT"
+          echo "harden_tags=${harden_tags}" >> "$GITHUB_OUTPUT"
+          echo "Decision: run_site=${run_site}, run_harden=${run_harden}, harden_tags='${harden_tags}'"
+
       - name: Setup Python
+        if: steps.changes.outputs.run_site == 'true' || steps.changes.outputs.run_harden == 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.15"
 
       - name: Install Ansible
-        run: |
-          python3 -m pip install --upgrade pip
-          pip install -r ansible/requirements.txt
+        if: steps.changes.outputs.run_site == 'true' || steps.changes.outputs.run_harden == 'true'
+        run: pip install -r ansible/requirements.txt
 
       - name: Install Ansible POSIX collection
+        if: steps.changes.outputs.run_site == 'true' || steps.changes.outputs.run_harden == 'true'
         run: ansible-galaxy collection install -r ansible/requirements.yml
 
       - name: Configure SSH key
+        if: steps.changes.outputs.run_site == 'true' || steps.changes.outputs.run_harden == 'true'
         shell: bash
         env:
           DEPLOY_SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
@@ -185,6 +262,7 @@ jobs:
           echo "MAIL_SERVER_HOST=$TARGET_HOST" >> "$GITHUB_ENV"
 
       - name: Run Ansible site playbook
+        if: steps.changes.outputs.run_site == 'true'
         working-directory: ansible
         env:
           ANSIBLE_HOST_KEY_CHECKING: "True"
@@ -196,14 +274,20 @@ jobs:
         working-directory: ansible
         env:
           ANSIBLE_HOST_KEY_CHECKING: "True"
+          HARDEN_TAGS: ${{ steps.changes.outputs.harden_tags }}
           OCI_S3_ACCESS_KEY_ID: ${{ secrets.OCI_S3_ACCESS_KEY_ID }}
           OCI_S3_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_ACCESS_KEY }}
           RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}
           WG_CLIENT_PUBLIC_KEY: ${{ secrets.WG_CLIENT_PUBLIC_KEY }}
         run: |
-          ansible-playbook playbooks/harden.yml -e target_hosts=web_hosts --private-key ~/.ssh/id_deploy
+          if [ -n "$HARDEN_TAGS" ]; then
+            ansible-playbook playbooks/harden.yml -e target_hosts=web_hosts --tags "$HARDEN_TAGS" --private-key ~/.ssh/id_deploy
+          else
+            ansible-playbook playbooks/harden.yml -e target_hosts=web_hosts --private-key ~/.ssh/id_deploy
+          fi
 
       - name: Smoke test live HTTPS endpoint, CSP header, and bot protections
+        if: steps.changes.outputs.run_site == 'true' || steps.changes.outputs.run_harden == 'true'
         shell: bash
         run: |
           headers=$(curl -fsS -I https://marcelwalder.eu/)
