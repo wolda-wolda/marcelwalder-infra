@@ -153,6 +153,7 @@
     'Started' in mail_stack_snappymail_up.stderr
     or 'Created' in mail_stack_snappymail_up.stderr
     or 'Recreated' in mail_stack_snappymail_up.stderr
+  notify: Patch SnappyMail internal Nginx binary in memory
 
 - name: Wait for SnappyMail HTTP backend on localhost:8888
   ansible.builtin.uri:
@@ -175,19 +176,8 @@
     line: "allow_admin_panel = Off"
   when: mail_stack_snappymail_ini.stat.exists
 
-- name: Ensure SnappyMail container runs patched internal Nginx binary in memory
-  ansible.builtin.shell: |
-    set -euo pipefail
-    if docker inspect snappymail >/dev/null 2>&1; then
-      docker exec snappymail sh -c 'apk update -q && apk upgrade --no-cache -q nginx libpq libecpg'
-      if docker exec snappymail sh -c 'ls -l /proc/$(cat /tmp/nginx.pid)/exe' 2>/dev/null | grep -q '(deleted)'; then
-        docker restart snappymail
-      fi
-    fi
-  args:
-    executable: /bin/bash
-  when: mail_stack_snappymail_up.changed
-  changed_when: false
+- name: Flush handlers to patch SnappyMail container when recreated
+  ansible.builtin.meta: flush_handlers
 
 - name: Ensure Let's Encrypt deploy renewal hooks directory exists
   ansible.builtin.file:

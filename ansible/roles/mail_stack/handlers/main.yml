@@ -3,3 +3,16 @@
   ansible.builtin.systemd_service:
     name: docker
     state: restarted
+
+- name: Patch SnappyMail internal Nginx binary in memory
+  ansible.builtin.shell: |
+    set -euo pipefail
+    if docker inspect snappymail >/dev/null 2>&1; then
+      docker exec snappymail sh -c 'apk update -q && apk upgrade --no-cache -q nginx libpq libecpg'
+      if docker exec snappymail sh -c 'ls -l /proc/$(cat /tmp/nginx.pid)/exe' 2>/dev/null | grep -q '(deleted)'; then
+        docker restart snappymail
+      fi
+    fi
+  args:
+    executable: /bin/bash
+  changed_when: false
