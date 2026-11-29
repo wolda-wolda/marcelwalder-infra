@@ -12,6 +12,11 @@
     "before 6am on monday"
   ],
   "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "platformAutomerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "rebaseWhen": "behind-base-branch",
   "labels": [
     "dependencies"
   ],
@@ -36,46 +41,99 @@
       ]
     },
     {
-      "description": "Group GitHub Actions updates (excluding OpenTofu CLI)",
+      "description": "Group and automerge non-major GitHub Actions updates (excluding OpenTofu CLI)",
       "matchManagers": [
         "github-actions"
       ],
       "matchPackageNames": [
         "!opentofu"
       ],
-      "groupName": "GitHub Actions"
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "pinDigest",
+        "digest"
+      ],
+      "groupName": "GitHub Actions",
+      "automerge": true
     },
     {
-      "description": "Group OpenTofu CLI and provider updates",
+      "description": "Group and automerge non-major OpenTofu provider updates (zero-diff guarded in CI)",
       "matchManagers": [
         "terraform"
       ],
-      "groupName": "OpenTofu"
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "OpenTofu",
+      "automerge": true
     },
     {
-      "description": "Group OpenTofu CLI version from setup-opentofu",
+      "description": "Group and automerge non-major OpenTofu CLI updates from setup-opentofu",
       "matchManagers": [
         "github-actions"
       ],
       "matchPackageNames": [
         "opentofu"
       ],
-      "groupName": "OpenTofu"
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "OpenTofu",
+      "automerge": true
     },
     {
-      "description": "Group Docker Compose container updates",
+      "description": "Group and automerge Docker Compose patch and digest updates",
       "matchManagers": [
         "docker-compose"
       ],
-      "groupName": "Docker Compose images"
+      "matchUpdateTypes": [
+        "patch",
+        "pinDigest",
+        "digest"
+      ],
+      "groupName": "Docker Compose images",
+      "automerge": true
     },
     {
-      "description": "Group Ansible CLI and Galaxy collection updates",
+      "description": "Require manual review for minor and major Docker Compose image updates",
+      "matchManagers": [
+        "docker-compose"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Group and automerge non-major Ansible CLI and Galaxy collection updates",
       "matchManagers": [
         "pip_requirements",
         "ansible-galaxy"
       ],
-      "groupName": "Ansible"
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "Ansible",
+      "automerge": true
+    },
+    {
+      "description": "Never automerge major updates; require manual review",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
     }
   ]
 }

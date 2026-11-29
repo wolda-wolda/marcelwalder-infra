@@ -2,9 +2,6 @@ name: Infrastructure (OpenTofu)
 
 on:
   pull_request:
-    paths:
-      - "infra/**"
-      - ".github/workflows/infra.yml"
   push:
     branches:
       - main
@@ -16,8 +13,8 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: oci-infra-prod
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('oci-infra-pr-{0}', github.event.pull_request.number) || 'oci-infra-prod' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -38,20 +35,48 @@ jobs:
   plan-prod:
     name: Plan OCI Infrastructure (prod)
     runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
     permissions:
       contents: read
       pull-requests: write
 
     steps:
+      - name: Determine whether infra plan applies
+        id: scope
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        with:
+          script: |
+            if (context.eventName !== 'pull_request') {
+              core.setOutput('run', 'true');
+              return;
+            }
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.issue.number,
+              per_page: 100
+            });
+            const relevant = files.some((f) =>
+              /^(infra\/|\.github\/workflows\/infra\.yml$)/.test(f.filename)
+            );
+            core.setOutput('run', relevant ? 'true' : 'false');
+            if (!relevant) {
+              core.info('No infra/ or infra.yml changes; skipping OpenTofu plan.');
+            }
+
       - name: Checkout repository
+        if: steps.scope.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup OpenTofu
+        if: steps.scope.outputs.run == 'true'
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
           tofu_version: v1.13.10
 
       - name: Configure OCI API key and SSH public keys
+        if: steps.scope.outputs.run == 'true'
         shell: bash
         env:
           OCI_PRIVATE_KEY_PEM: ${{ secrets.OCI_PRIVATE_KEY_PEM }}
@@ -77,46 +102,50 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Format check
+        if: steps.scope.outputs.run == 'true'
         working-directory: infra
         run: tofu fmt -check -recursive
 
       - name: Setup TFLint
+        if: steps.scope.outputs.run == 'true'
         uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6
 
       - name: Run TFLint
+        if: steps.scope.outputs.run == 'true'
         working-directory: infra
         run: tflint --recursive
 
       - name: OpenTofu Init (prod)
+        if: steps.scope.outputs.run == 'true'
         working-directory: infra/live/prod
         run: tofu init -input=false
 
       - name: OpenTofu Validate (prod)
+        if: steps.scope.outputs.run == 'true'
         working-directory: infra/live/prod
         run: tofu validate
 
       - name: OpenTofu Plan (prod)
+        id: plan
+        if: steps.scope.outputs.run == 'true'
         working-directory: infra/live/prod
         shell: bash
         run: |
           set -o pipefail
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            set +e
-            tofu plan -input=false -no-color -detailed-exitcode | tee plan.txt
-            rc=$?
-            set -e
-            if [ "$rc" -eq 2 ]; then
-              echo "::error::OpenTofu drift detected in infra/live/prod!"
-              exit 2
-            elif [ "$rc" -ne 0 ]; then
-              exit "$rc"
-            fi
-          else
-            tofu plan -input=false -no-color | tee plan.txt
+          set +e
+          tofu plan -input=false -no-color -lock-timeout=5m -detailed-exitcode | tee plan.txt
+          rc=$?
+          set -e
+          echo "exitcode=$rc" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$rc" -eq 2 ]; then
+            echo "::error::OpenTofu drift detected in infra/live/prod!"
+            exit 2
+          elif [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            exit "$rc"
           fi
 
       - name: Post Plan Summary on PR
-        if: github.event_name == 'pull_request'
+        if: steps.scope.outputs.run == 'true' && github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
@@ -130,6 +159,17 @@ jobs:
               issue_number: context.issue.number,
               body: `### OpenTofu Plan (\`infra/live/prod\`)\n\`\`\`hcl\n${truncated}\n\`\`\``
             });
+
+      - name: Block Renovate PRs with infrastructure changes
+        if: >-
+          steps.scope.outputs.run == 'true'
+          && github.event_name == 'pull_request'
+          && github.event.pull_request.user.login == 'renovate[bot]'
+          && steps.plan.outputs.exitcode == '2'
+        shell: bash
+        run: |
+          echo "::error::Renovate PR produces non-empty OpenTofu plan in infra/live/prod; manual review required."
+          exit 2
 
   apply-prod:
     name: Apply OCI Infrastructure (prod)
@@ -178,7 +218,7 @@ jobs:
 
       - name: OpenTofu Apply (prod)
         working-directory: infra/live/prod
-        run: tofu apply -input=false -auto-approve
+        run: tofu apply -input=false -auto-approve -lock-timeout=5m
 
   plan-dns:
     name: Plan Porkbun DNS (marcelwalder.eu)
@@ -192,16 +232,24 @@ jobs:
       PORKBUN_SECRET_KEY: ${{ secrets.PORKBUN_SECRET_KEY }}
 
     steps:
+      - name: Skip DNS plan when no infra changes
+        if: needs.plan-prod.outputs.run != 'true'
+        shell: bash
+        run: echo "No infra/ or infra.yml changes; skipping DNS plan."
+
       - name: Checkout repository
+        if: needs.plan-prod.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup OpenTofu
+        if: needs.plan-prod.outputs.run == 'true'
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
           tofu_version: v1.13.10
 
       - name: Check Porkbun secrets presence
         id: check_dns
+        if: needs.plan-prod.outputs.run == 'true'
         shell: bash
         run: |
           if [ -n "$PORKBUN_API_KEY" ] && [ -n "$PORKBUN_SECRET_KEY" ]; then
@@ -212,38 +260,36 @@ jobs:
           fi
 
       - name: OpenTofu Init (dns)
-        if: steps.check_dns.outputs.enabled == 'true'
+        if: needs.plan-prod.outputs.run == 'true' && steps.check_dns.outputs.enabled == 'true'
         working-directory: infra/live/dns
         run: tofu init -input=false
 
       - name: OpenTofu Validate (dns)
-        if: steps.check_dns.outputs.enabled == 'true'
+        if: needs.plan-prod.outputs.run == 'true' && steps.check_dns.outputs.enabled == 'true'
         working-directory: infra/live/dns
         run: tofu validate
 
       - name: OpenTofu Plan (dns)
-        if: steps.check_dns.outputs.enabled == 'true'
+        id: plan
+        if: needs.plan-prod.outputs.run == 'true' && steps.check_dns.outputs.enabled == 'true'
         working-directory: infra/live/dns
         shell: bash
         run: |
           set -o pipefail
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            set +e
-            tofu plan -input=false -no-color -detailed-exitcode | tee plan.txt
-            rc=$?
-            set -e
-            if [ "$rc" -eq 2 ]; then
-              echo "::error::OpenTofu drift detected in infra/live/dns!"
-              exit 2
-            elif [ "$rc" -ne 0 ]; then
-              exit "$rc"
-            fi
-          else
-            tofu plan -input=false -no-color | tee plan.txt
+          set +e
+          tofu plan -input=false -no-color -lock-timeout=5m -detailed-exitcode | tee plan.txt
+          rc=$?
+          set -e
+          echo "exitcode=$rc" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$rc" -eq 2 ]; then
+            echo "::error::OpenTofu drift detected in infra/live/dns!"
+            exit 2
+          elif [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ]; then
+            exit "$rc"
           fi
 
       - name: Post DNS Plan Summary on PR
-        if: github.event_name == 'pull_request' && steps.check_dns.outputs.enabled == 'true'
+        if: needs.plan-prod.outputs.run == 'true' && github.event_name == 'pull_request' && steps.check_dns.outputs.enabled == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
         with:
           script: |
@@ -256,6 +302,18 @@ jobs:
               issue_number: context.issue.number,
               body: `### OpenTofu Plan (\`infra/live/dns\`)\n\`\`\`hcl\n${truncated}\n\`\`\``
             });
+
+      - name: Block Renovate PRs with DNS changes
+        if: >-
+          needs.plan-prod.outputs.run == 'true'
+          && steps.check_dns.outputs.enabled == 'true'
+          && github.event_name == 'pull_request'
+          && github.event.pull_request.user.login == 'renovate[bot]'
+          && steps.plan.outputs.exitcode == '2'
+        shell: bash
+        run: |
+          echo "::error::Renovate PR produces non-empty OpenTofu plan in infra/live/dns; manual review required."
+          exit 2
 
   apply-dns:
     name: Apply Porkbun DNS (marcelwalder.eu)
@@ -295,4 +353,4 @@ jobs:
       - name: OpenTofu Apply (dns)
         if: steps.check_dns.outputs.enabled == 'true'
         working-directory: infra/live/dns
-        run: tofu apply -input=false -auto-approve
+        run: tofu apply -input=false -auto-approve -lock-timeout=5m

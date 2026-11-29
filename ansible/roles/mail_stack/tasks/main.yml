@@ -123,6 +123,21 @@
     or 'Recreated' in mail_stack_mailserver_up.stderr
   when: mail_stack_mailserver_secret_files.results[0].stat.exists
 
+- name: Wait for Docker-Mailserver container to report healthy
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - --format
+      - "{% raw %}{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}{% endraw %}"
+      - mailserver
+  register: mail_stack_mailserver_health
+  changed_when: false
+  retries: 24
+  delay: 5
+  until: mail_stack_mailserver_health.stdout.strip() in ['healthy', 'running']
+  when: mail_stack_mailserver_secret_files.results[0].stat.exists
+
 - name: Install SnappyMail Docker Compose manifest
   ansible.builtin.copy:
     src: "{{ (playbook_dir | dirname) }}/files/mailserver/snappymail-compose.yml"
