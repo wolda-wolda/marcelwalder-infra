@@ -5,5 +5,5 @@
     state: restarted
 
 - name: Restart mailserver container
-  ansible.builtin.command: docker compose -f /opt/mailserver/docker-compose.yml restart mailserver
+  ansible.builtin.command: docker compose -f /opt/mailserver/docker-compose.yml up -d --force-recreate mailserver
   changed_when: true
