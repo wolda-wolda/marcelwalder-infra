@@ -51,7 +51,7 @@ Verify the dead-man's-switch heartbeat URL is configured in `/etc/marcelwalder/r
 
 ## 3. Cold-Start VM Rebuild Procedure (Full Instance Loss)
 
-Use this procedure if `Mail-Server` or its boot volume is lost and you need to rebuild from scratch onto a fresh Ubuntu 24.04 ARM64 OCI instance.
+Use this procedure if `Mail-Server` or its boot volume is lost and you need to rebuild from scratch onto a fresh Ubuntu 26.04 LTS ARM64 OCI instance.
 
 ### Phase A: Provision Infrastructure & DNS
 1. **Run `Infrastructure (OpenTofu)` (`infra/live/prod`)** against `main` (via `workflow_dispatch` or merged PR).
@@ -75,6 +75,7 @@ ansible-playbook playbooks/restore.yml -e target_hosts=web_hosts --private-key ~
 1. **Run `harden.yml`** to install packages, configure native `nftables`, Fail2ban, WireGuard, Docker Mailserver, SnappyMail, Uptime Kuma, systemd timers, and Restic timers:
    ```bash
    export WG_CLIENT_PUBLIC_KEY="..."
+   export WG_PRESHARED_KEY="..."
    ansible-playbook playbooks/harden.yml -e target_hosts=web_hosts --private-key ~/.ssh/id_deploy
    ```
 2. **Run `site.yml`** to configure Nginx vhosts (including automatic Certbot webroot issuance if any certificate is missing), sync `marcelwalder.eu`, BIMI SVGs, and MTA-STS policy:

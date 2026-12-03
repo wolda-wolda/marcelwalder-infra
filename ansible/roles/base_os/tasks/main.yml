@@ -1,4 +1,11 @@
 ---
+- name: Detect Ubuntu release codename
+  ansible.builtin.shell: . /etc/os-release && printf '%s' "$VERSION_CODENAME"
+  args:
+    executable: /bin/bash
+  register: base_os_ubuntu_codename
+  changed_when: false
+
 - name: Install baseline packages and unattended upgrades
   ansible.builtin.apt:
     name:
@@ -35,12 +42,28 @@
 - name: Configure official nginx.org mainline APT repository
   ansible.builtin.copy:
     content: |
-      deb [signed-by=/usr/share/keyrings/nginx-archive-keyring.gpg] https://nginx.org/packages/mainline/ubuntu noble nginx
+      deb [signed-by=/usr/share/keyrings/nginx-archive-keyring.gpg] https://nginx.org/packages/mainline/ubuntu {{ base_os_ubuntu_codename.stdout }} nginx
     dest: /etc/apt/sources.list.d/nginx.list
     owner: root
     group: root
     mode: "0644"
   register: base_os_nginx_apt_repo
+
+- name: Check whether Docker CE APT keyring exists
+  ansible.builtin.stat:
+    path: /etc/apt/keyrings/docker.asc
+  register: base_os_docker_keyring
+
+- name: Align Docker CE APT repository with current Ubuntu release codename
+  ansible.builtin.copy:
+    content: |
+      deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu {{ base_os_ubuntu_codename.stdout }} stable
+    dest: /etc/apt/sources.list.d/docker.list
+    owner: root
+    group: root
+    mode: "0644"
+  when: base_os_docker_keyring.stat.exists
+  register: base_os_docker_apt_repo
 
 - name: Pin nginx.org nginx package above Ubuntu repo package
   ansible.builtin.copy:
@@ -59,7 +82,7 @@
   ansible.builtin.apt:
     name: nginx
     state: latest
-    update_cache: "{{ base_os_nginx_apt_repo.changed or base_os_nginx_apt_pin.changed }}"
+    update_cache: "{{ base_os_nginx_apt_repo.changed or base_os_nginx_apt_pin.changed or (base_os_docker_apt_repo.changed | default(false)) }}"
     dpkg_options: "force-confdef,force-confold"
   notify:
     - Remove upstream nginx.org default HTTP vhost

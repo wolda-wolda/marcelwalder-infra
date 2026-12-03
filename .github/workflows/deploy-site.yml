@@ -11,6 +11,7 @@ on:
       - "!ansible/requirements.txt"
       - "!ansible/.ansible-lint"
       - "!ansible/playbooks/restore.yml"
+      - "!ansible/playbooks/upgrade-os.yml"
       - "!ansible/files/ssh/known_hosts"
   workflow_dispatch:
 
@@ -124,6 +125,7 @@ jobs:
           ansible-playbook --syntax-check playbooks/site.yml
           ansible-playbook --syntax-check playbooks/harden.yml
           ansible-playbook --syntax-check playbooks/restore.yml
+          ansible-playbook --syntax-check playbooks/upgrade-os.yml
           ansible-lint
 
   deploy:
@@ -202,7 +204,7 @@ jobs:
                 run_harden=true
                 harden_full=true
                 ;;
-              ansible/requirements.txt|ansible/.ansible-lint|ansible/playbooks/restore.yml|ansible/files/ssh/known_hosts)
+              ansible/requirements.txt|ansible/.ansible-lint|ansible/playbooks/restore.yml|ansible/playbooks/upgrade-os.yml|ansible/files/ssh/known_hosts)
                 ;;
               ansible/*)
                 run_site=true
@@ -279,6 +281,7 @@ jobs:
           OCI_S3_SECRET_ACCESS_KEY: ${{ secrets.OCI_S3_SECRET_ACCESS_KEY }}
           RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}
           WG_CLIENT_PUBLIC_KEY: ${{ secrets.WG_CLIENT_PUBLIC_KEY }}
+          WG_PRESHARED_KEY: ${{ secrets.WG_PRESHARED_KEY }}
         run: |
           if [ -n "$HARDEN_TAGS" ]; then
             ansible-playbook playbooks/harden.yml -e target_hosts=web_hosts --tags "$HARDEN_TAGS" --private-key ~/.ssh/id_deploy
