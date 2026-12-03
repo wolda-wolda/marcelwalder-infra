@@ -43,6 +43,7 @@ resource "oci_core_instance" "this" {
   lifecycle {
     ignore_changes = [
       defined_tags,
+      source_details[0].source_id,
       source_details[0].boot_volume_size_in_gbs,
       source_details[0].boot_volume_vpus_per_gb,
       metadata["ssh_authorized_keys"],

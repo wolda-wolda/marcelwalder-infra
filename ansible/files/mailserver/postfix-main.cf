@@ -1,0 +1,4 @@
+# Let OpenSSL 3.5+ manage TLS 1.3 key-exchange groups natively (enables X25519MLKEM768)
+# while retaining classical fallback (X25519/prime256v1) for legacy MTAs.
+tls_eecdh_auto_curves =
+tls_ffdhe_auto_groups =

@@ -9,6 +9,7 @@
     oci_s3_secret_access_key: "{{ lookup('env', 'OCI_S3_SECRET_ACCESS_KEY') }}"
     restic_password: "{{ lookup('env', 'RESTIC_PASSWORD') }}"
     wg_client_public_key: "{{ lookup('env', 'WG_CLIENT_PUBLIC_KEY') }}"
+    wg_preshared_key: "{{ lookup('env', 'WG_PRESHARED_KEY') }}"
 
   pre_tasks:
     - name: Verify required backup and WireGuard environment secrets are supplied
@@ -18,7 +19,8 @@
           - oci_s3_secret_access_key | length > 0
           - restic_password | length > 0
           - wg_client_public_key | length > 0
-        fail_msg: "Missing OCI_S3_*, RESTIC_PASSWORD, or WG_CLIENT_PUBLIC_KEY env vars."
+          - wg_preshared_key | length > 0
+        fail_msg: "Missing OCI_S3_*, RESTIC_PASSWORD, WG_CLIENT_PUBLIC_KEY, or WG_PRESHARED_KEY env vars."
         quiet: true
       no_log: true
       tags:

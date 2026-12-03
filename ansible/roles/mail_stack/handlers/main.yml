@@ -3,3 +3,7 @@
   ansible.builtin.systemd_service:
     name: docker
     state: restarted
+
+- name: Restart mailserver container
+  ansible.builtin.command: docker compose -f /opt/mailserver/docker-compose.yml restart mailserver
+  changed_when: true

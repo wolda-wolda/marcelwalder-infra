@@ -74,6 +74,15 @@
     - before.dovecot.sieve
     - postfix-virtual.cf
 
+- name: Install Docker-Mailserver Postfix main.cf override
+  ansible.builtin.copy:
+    src: "{{ (playbook_dir | dirname) }}/files/mailserver/postfix-main.cf"
+    dest: /opt/mailserver/config/postfix-main.cf
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Restart mailserver container
+
 - name: Ensure placeholder Docker-Mailserver config files exist if missing
   ansible.builtin.copy:
     content: ""
@@ -84,7 +93,6 @@
     force: false
   loop:
     - dovecot-quotas.cf
-    - postfix-main.cf
 
 - name: Enforce restrictive permissions on placeholder Docker-Mailserver config files
   ansible.builtin.file:
@@ -95,7 +103,6 @@
     mode: "0640"
   loop:
     - dovecot-quotas.cf
-    - postfix-main.cf
 
 - name: Check secret Docker-Mailserver config files
   ansible.builtin.stat:
@@ -121,6 +128,10 @@
     'Started' in mail_stack_mailserver_up.stderr
     or 'Created' in mail_stack_mailserver_up.stderr
     or 'Recreated' in mail_stack_mailserver_up.stderr
+  when: mail_stack_mailserver_secret_files.results[0].stat.exists
+
+- name: Flush handlers to apply mailserver config changes
+  ansible.builtin.meta: flush_handlers
   when: mail_stack_mailserver_secret_files.results[0].stat.exists
 
 - name: Wait for Docker-Mailserver container to report healthy

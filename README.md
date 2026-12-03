@@ -78,7 +78,7 @@ flowchart LR
         - ONS Free-Tier-Quota-Alerts
         - OCI Email Delivery SMTP Relay"]
 
-        subgraph VM["Mail-Server VM (VM.Standard.A1.Flex - Ubuntu 24.04 ARM64 - 1 OCPU / 3 GB)"]
+        subgraph VM["Mail-Server VM (VM.Standard.A1.Flex - Ubuntu 26.04 LTS ARM64 - 1 OCPU / 3 GB)"]
             Firewall["Host Edge & VPN
             - nftables (marcelwalder_host + geoblock + 169.254 guard)
             - Fail2ban (4 nftables jails) / OpenSSH / WireGuard wg0"]
@@ -120,22 +120,22 @@ All production containers run under Docker Engine with JSON log rotation (`max-s
 
 | Service / Container | Pinned Image / Version | Ports / Bind | Purpose & Key Components |
 | --- | --- | --- | --- |
-| `mailserver` | `ghcr.io/docker-mailserver/docker-mailserver:17.0.0` (`sha256:6cd2d4db...`) | Public TCP `25`, `465`, `587`, `993` | Full mail server (`Postfix`, `Dovecot`, `Rspamd`, `ManageSieve`, internal `Fail2ban`, `MTA-STS`), outbound relay via OCI Email Delivery (`smtp.email.eu-frankfurt-1.oci.oraclecloud.com:587`), `pids_limit: 512` |
+| `mailserver` | `ghcr.io/docker-mailserver/docker-mailserver:17.0.0` (`sha256:6cd2d4db...`) | Public TCP `25`, `465`, `587`, `993` | Full mail server (`Postfix`, `Dovecot`, `Rspamd`, `ManageSieve`, internal `Fail2ban`, `MTA-STS`), `X25519MLKEM768` hybrid PQ TLS (`postfix-main.cf` + OpenSSL 3.5), outbound relay via OCI Email Delivery (`smtp.email.eu-frankfurt-1.oci.oraclecloud.com:587`), `pids_limit: 512` |
 | `snappymail` | `djmaze/snappymail:v3.1.4-1` (`sha256:13006205...`) | `127.0.0.1:8888` | Webmail UI behind `mail.marcelwalder.eu`, `mem_limit: 256m`, `pids_limit: 128`, `cap_drop: ALL` + `no-new-privileges`, `allow_admin_panel = Off` |
 | `uptime-kuma` | `louislam/uptime-kuma:2.5.12` (`sha256:8e4b6bef...`) | `127.0.0.1:3001` | Public `/status/prod` status page (`status.marcelwalder.eu`), internal admin UI over `wg0`, SQLite state (`/opt/uptime-kuma/data/kuma.db`), SMTP email alerting & `Restic Offsite Backup` Push monitor, `mem_limit: 256m` |
 
 ### 2. Host OS, Web Server, Security & CLI Packages (`Mail-Server`)
 
-Runs on **Oracle Cloud Always Free `VM.Standard.A1.Flex`** (`1 OCPU`, `3 GB RAM`, `50 GB` boot volume, **Ubuntu 24.04 Noble ARM64**):
+Runs on **Oracle Cloud Always Free `VM.Standard.A1.Flex`** (`1 OCPU`, `3 GB RAM`, `50 GB` boot volume, **Ubuntu 26.04 Resolute ARM64**):
 
 | Component / Package | Role & Configuration |
 | --- | --- |
-| **Nginx (mainline, `nginx.org`)** | Installed from official `https://nginx.org/packages/mainline/ubuntu noble` repo (GPG key verified against `573BFD6B3D8FBC641079A6ABABF5BD827BD9BF62`). Serves `marcelwalder.eu`, `www` redirect, BIMI SVGs (`/var/www/mail`), MTA-STS policy (`/var/www/mta-sts`), HTTPS reverse proxies (`mail.`, `status.`), default catch-all `444` dropper, CSP/HSTS/bot-filter snippets, and `wg0`-only vhosts (`analytics.`, `kuma.`). |
+| **Nginx (mainline, `nginx.org`)** | Installed from official `https://nginx.org/packages/mainline/ubuntu` repo (auto-detected codename, GPG key verified against `573BFD6B3D8FBC641079A6ABABF5BD827BD9BF62`) with OpenSSL 3.5 (`X25519MLKEM768` PQ TLS 1.3). Serves `marcelwalder.eu`, `www` redirect, BIMI SVGs (`/var/www/mail`), MTA-STS policy (`/var/www/mta-sts`), HTTPS reverse proxies (`mail.`, `status.`), default catch-all `444` dropper, CSP/HSTS/bot-filter snippets, and `wg0`-only vhosts (`analytics.`, `kuma.`). |
 | **Certbot + `python3-certbot-nginx`** | Issues/renews Let's Encrypt ECDSA certificates (`--webroot`) for all 4 domains (`marcelwalder.eu`, `mail.marcelwalder.eu`, `mta-sts.marcelwalder.eu`, `status.marcelwalder.eu`) + `/etc/letsencrypt/renewal-hooks/deploy/reload-mailserver.sh`. |
 | **`nftables`** | Native host firewall (`table inet marcelwalder_host` in `/etc/nftables.conf`), OCI `169.254.0.0/16` metadata output guard (`instance_services`), and country geoblocking (`table inet marcelwalder_geoblock`) while preserving Docker `iptables-nft` chains. |
 | **Fail2ban (+ `python3-systemd`)** | Active intrusion prevention across 4 jails (`sshd`, `nginx-botsearch`, `nginx-limit-req`, `nginx-probe-drop`) using `banaction = nftables[type=multiport]`. |
-| **OpenSSH (`sshd`)** | Key-only authentication hardened via `/etc/ssh/sshd_config.d/50-marcelwalder-hardening.conf` and `PasswordAuthentication no`. |
-| **WireGuard (`wireguard-tools`, `wg0`)** | Admin VPN mesh (`10.66.66.1/24` on UDP `51820`) protecting `analytics.marcelwalder.eu` (`10.66.66.1:8085`), `kuma.marcelwalder.eu` (`10.66.66.1:8086`), and `/metrics`. |
+| **OpenSSH (`sshd`, 10.2)** | Key-only authentication hardened via `/etc/ssh/sshd_config.d/50-marcelwalder-hardening.conf` and `PasswordAuthentication no`, with NIST `mlkem768x25519-sha256` PQ hybrid key exchange. |
+| **WireGuard (`wireguard-tools`, `wg0`)** | Admin VPN mesh (`10.66.66.1/24` on UDP `51820`) with 256-bit post-quantum `PresharedKey` protecting `analytics.marcelwalder.eu` (`10.66.66.1:8085`), `kuma.marcelwalder.eu` (`10.66.66.1:8086`), and `/metrics`. |
 | **Restic** | Daily AES-256 encrypted backups to OCI S3 (`backups-marcelwalder-prod`) + weekly `restic check --read-data-subset=5%` + cold-start recovery playbook ([restore.yml](ansible/playbooks/restore.yml)). |
 | **GoAccess** | Generates HTML Nginx log analytics into `/var/www/internal/goaccess` (`wg0`-only). |
 | **Prometheus Node Exporter** | Exposes host telemetry on `127.0.0.1:9100`, proxied at `analytics.marcelwalder.eu/metrics` over `wg0`. |
@@ -199,6 +199,9 @@ Configure these in **Settings → Secrets and variables → Actions** (and optio
 | `PORKBUN_SECRET_KEY` | Porkbun Secret API key (`sk1_...`) for `infra/live/dns` |
 | `DEPLOY_SSH_PRIVATE_KEY` | SSH private key for Ansible deployments (`ubuntu` user) |
 | `MAIL_SERVER_HOST` | Public IP or hostname of `Mail-Server` (`92.5.85.159`) |
+| `RESTIC_PASSWORD` | Encryption passphrase for Restic S3 backups |
+| `WG_CLIENT_PUBLIC_KEY` | Admin WireGuard peer public key for `wg0` |
+| `WG_PRESHARED_KEY` | 256-bit post-quantum WireGuard `PresharedKey` for `wg0` |
 
 ## Adding a Second VM Later
 
