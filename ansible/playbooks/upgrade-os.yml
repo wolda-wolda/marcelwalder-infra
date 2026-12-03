@@ -43,6 +43,16 @@
         update_cache: true
         upgrade: dist
 
+    - name: Check whether a reboot is required before release upgrade
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: upgrade_os_reboot_required
+
+    - name: Reboot host before release upgrade when required by pending updates
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: upgrade_os_reboot_required.stat.exists
+
     - name: Run non-interactive do-release-upgrade to Ubuntu 26.04 LTS
       ansible.builtin.command: do-release-upgrade -f DistUpgradeViewNonInteractive
       environment:
