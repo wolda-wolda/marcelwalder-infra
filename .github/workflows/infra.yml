@@ -73,7 +73,7 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: v1.13.10
+          tofu_version: v1.13.11
 
       - name: Configure OCI API key and SSH public keys
         if: steps.scope.outputs.run == 'true'
@@ -185,7 +185,7 @@ jobs:
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: v1.13.10
+          tofu_version: v1.13.11
 
       - name: Configure OCI API key and SSH public keys
         shell: bash
@@ -245,7 +245,7 @@ jobs:
         if: needs.plan-prod.outputs.run == 'true'
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: v1.13.10
+          tofu_version: v1.13.11
 
       - name: Check Porkbun secrets presence
         id: check_dns
@@ -332,7 +332,7 @@ jobs:
       - name: Setup OpenTofu
         uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2
         with:
-          tofu_version: v1.13.10
+          tofu_version: v1.13.11
 
       - name: Check Porkbun secrets presence
         id: check_dns
