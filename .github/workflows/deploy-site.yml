@@ -22,6 +22,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Suppress upstream ansible-core 2.22.x import-time DSA warning from cryptography (repo uses Ed25519 only)
+  PYTHONWARNINGS: "ignore:DSA is deprecated::ansible\\._internal\\._ssh\\._ssh_agent"
+
 jobs:
   verify-compliance:
     name: Verify Compliance, Compose & Ansible Syntax
@@ -126,7 +130,8 @@ jobs:
           ansible-playbook --syntax-check playbooks/harden.yml
           ansible-playbook --syntax-check playbooks/restore.yml
           ansible-playbook --syntax-check playbooks/upgrade-os.yml
-          ansible-lint
+          # ansible-lint scans ansible-core's built-in callbacks (oneline/tree deprecated in 2.23)
+          ANSIBLE_DEPRECATION_WARNINGS=False ansible-lint
 
   deploy:
     name: Deploy via Ansible
