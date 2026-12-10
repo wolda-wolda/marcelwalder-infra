@@ -22,6 +22,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Suppress upstream ansible-core 2.22.x import-time DSA warning from cryptography (repo uses Ed25519 only)
+  PYTHONWARNINGS: "ignore:DSA is deprecated::ansible._internal._ssh._ssh_agent"
+
 jobs:
   verify-compliance:
     name: Verify Compliance, Compose & Ansible Syntax
@@ -126,7 +130,21 @@ jobs:
           ansible-playbook --syntax-check playbooks/harden.yml
           ansible-playbook --syntax-check playbooks/restore.yml
           ansible-playbook --syntax-check playbooks/upgrade-os.yml
-          ansible-lint
+          # ansible-lint scans ansible-core's built-in callbacks (oneline/tree deprecated in 2.23)
+          # and resets warnings.simplefilter("always") inside Runner.run(), bypassing PYTHONWARNINGS
+          # for ansible-core's lazy import of _ssh_agent (cryptography DSA deprecation).
+          # Pre-importing _ssh_agent while PYTHONWARNINGS is active caches it in sys.modules.
+          ANSIBLE_DEPRECATION_WARNINGS=False python3 -c "$(cat <<'PY'
+          import importlib, shutil, sys
+          try:
+              importlib.import_module("ansible._internal._ssh._ssh_agent")
+          except ImportError:
+              pass
+          from ansiblelint.__main__ import _run_cli_entrypoint
+          sys.argv = [shutil.which("ansible-lint") or "ansible-lint"]
+          _run_cli_entrypoint()
+          PY
+          )"
 
   deploy:
     name: Deploy via Ansible
