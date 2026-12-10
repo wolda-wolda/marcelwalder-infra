@@ -24,7 +24,7 @@ permissions:
 
 env:
   # Suppress upstream ansible-core 2.22.x import-time DSA warning from cryptography (repo uses Ed25519 only)
-  PYTHONWARNINGS: "ignore:DSA is deprecated::ansible\\._internal\\._ssh\\._ssh_agent"
+  PYTHONWARNINGS: "ignore:DSA is deprecated::ansible._internal._ssh._ssh_agent"
 
 jobs:
   verify-compliance:
