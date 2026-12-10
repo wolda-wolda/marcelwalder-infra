@@ -1,6 +1,6 @@
 services:
   snappymail:
-    image: djmaze/snappymail:v3.1.4-1@sha256:13006205801c5f3e365738265f69289f9e8eb68870e17cd08859396c3c9fc341
+    image: djmaze/snappymail:v3.2.1@sha256:9e75d8e67862e6c20a250bfbba70b84739a1c9ae0c7e3144a41002376027af81
     container_name: snappymail
     restart: always
     ports:
