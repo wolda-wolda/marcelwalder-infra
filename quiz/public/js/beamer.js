@@ -121,14 +121,15 @@ function renderLobby() {
     el('span', { class: 'roster-chip' }, `${p.name} · ${p.branch}`)
   );
 
-  return el('section', { class: 'lobby-grid' },
+  return el('section', { class: 'lobby-grid stage-enter' },
     el('div', { class: 'qr-card' },
       el('p', { style: { margin: '0 0 0.75rem', fontWeight: 700, fontSize: '1.1rem' } }, 'Handy zücken & mitspielen'),
       qrWrap,
       el('div', { class: 'qr-url' }, qrData.url),
       state.joinCode
-        ? el('div', { style: { marginTop: '0.6rem', fontSize: '1.35rem', fontWeight: 800, letterSpacing: '0.06em' }, class: 'tabular' },
-            `Code: ${formatJoinCode(state.joinCode)}`
+        ? el('div', { class: 'qr-code-banner' },
+            el('div', { class: 'qr-code-banner__label' }, 'Raum-Code zum Beitreten'),
+            el('div', { class: 'qr-code-banner__digits tabular' }, formatJoinCode(state.joinCode))
           )
         : null
     ),
@@ -137,6 +138,11 @@ function renderLobby() {
       el('h1', { class: 'stage-title' }, state.quizTitle || 'sh.asus Quiz & Feedback'),
       el('p', { class: 'stage-subtitle' },
         'Scanne den QR-Code oder öffne den Link im Browser. Keine App nötig!'
+      ),
+      el('div', { class: 'lobby-steps' },
+        el('div', { class: 'lobby-step' }, el('span', { class: 'lobby-step__num' }, '1'), el('span', {}, 'QR scannen oder URL öffnen')),
+        el('div', { class: 'lobby-step' }, el('span', { class: 'lobby-step__num' }, '2'), el('span', {}, '6-stelligen Code eingeben')),
+        el('div', { class: 'lobby-step' }, el('span', { class: 'lobby-step__num' }, '3'), el('span', {}, 'Name wählen & mitspielen'))
       ),
       el('div', { class: 'roster-chips' },
         chips.length ? chips : el('span', { class: 'hint' }, 'Warte auf die ersten Teilnehmenden …')
@@ -207,10 +213,17 @@ function renderSlideStage(slide) {
         },
           el('div', {
             class: 'bar-row__fill',
-            style: { width: showBars ? `${pct}%` : '0%', background: color }
+            style: {
+              width: showBars ? `${pct}%` : '0%',
+              background: color,
+              borderRight: showBars && pct > 0 ? `4px solid ${color}` : 'none'
+            }
           }),
           el('div', { class: 'bar-row__content' },
-            el('span', {}, `${String.fromCharCode(65 + idx)}) ${opt}${isCorrect ? ' ✅' : ''}`),
+            el('span', { class: 'bar-row__label' },
+              el('span', { class: 'bar-row__key', style: { background: color } }, String.fromCharCode(65 + idx)),
+              el('span', {}, `${opt}${isCorrect ? ' ✅' : ''}`)
+            ),
             showBars
               ? el('span', { class: 'tabular' }, `${count} (${pct}%)`)
               : null
@@ -239,6 +252,14 @@ function renderSlideStage(slide) {
         : el('p', { class: 'stage-subtitle' }, 'Warte auf die ersten Begriffe vom Publikum …')
     );
   } else if (slide.type === 'estimate') {
+    const span = Math.max(1, slide.max - slide.min);
+    const avgPct = agg.avg !== null && agg.avg !== undefined
+      ? Math.max(0, Math.min(100, ((agg.avg - slide.min) / span) * 100))
+      : null;
+    const targetPct = isRevealed && agg.correctValue !== null
+      ? Math.max(0, Math.min(100, ((agg.correctValue - slide.min) / span) * 100))
+      : null;
+
     body = el('div', { style: { display: 'flex', flexDirection: 'column', gap: '1rem' } },
       el('div', { class: 'estimate-stage-stats' },
         el('div', { class: 'stat-tile' },
@@ -251,6 +272,12 @@ function renderSlideStage(slide) {
             agg.avg !== null && agg.avg !== undefined ? `${agg.avg.toLocaleString('de-AT')} ${slide.unit || ''}` : '–'
           )
         ),
+        el('div', { class: 'stat-tile' },
+          el('div', { class: 'hint' }, 'Median'),
+          el('div', { class: 'stat-tile__val tabular', style: { color: 'var(--petrol)' } },
+            agg.median !== null && agg.median !== undefined ? `${agg.median.toLocaleString('de-AT')} ${slide.unit || ''}` : '–'
+          )
+        ),
         isRevealed && agg.correctValue !== null
           ? el('div', { class: 'stat-tile', style: { borderColor: 'var(--success)' } },
               el('div', { class: 'hint' }, 'Richtiger Zielwert'),
@@ -260,6 +287,25 @@ function renderSlideStage(slide) {
             )
           : null
       ),
+      (avgPct !== null || targetPct !== null)
+        ? el('div', { class: 'estimate-line-card' },
+            el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } },
+              el('strong', { style: { fontSize: '0.95rem' } }, 'Schätzbereich im Überblick'),
+              el('div', { style: { display: 'flex', gap: '0.5rem', flexWrap: 'wrap' } },
+                avgPct !== null ? el('span', { class: 'pill pill--crimson' }, '● Durchschnitt') : null,
+                targetPct !== null ? el('span', { class: 'pill pill--petrol' }, '● Zielwert') : null
+              )
+            ),
+            el('div', { class: 'estimate-line' },
+              avgPct !== null ? el('div', { class: 'estimate-pin estimate-pin--avg', style: { left: `${avgPct.toFixed(1)}%` } }) : null,
+              targetPct !== null ? el('div', { class: 'estimate-pin estimate-pin--target', style: { left: `${targetPct.toFixed(1)}%` } }) : null
+            ),
+            el('div', { style: { display: 'flex', justifyContent: 'space-between' }, class: 'hint tabular' },
+              el('span', {}, `${slide.min.toLocaleString('de-AT')} ${slide.unit || ''}`.trim()),
+              el('span', {}, `${slide.max.toLocaleString('de-AT')} ${slide.unit || ''}`.trim())
+            )
+          )
+        : null,
       isRevealed && agg.closest?.length
         ? el('div', { class: 'card' },
             el('strong', { style: { fontSize: '1.15rem' } }, 'Am nächsten dran:'),
@@ -278,21 +324,27 @@ function renderSlideStage(slide) {
     const ranked = agg.ranked || [];
     const maxPts = Math.max(1, ...ranked.map((r) => r.points));
     body = el('div', { class: 'bar-list' },
-      ...ranked.map((item, pos) =>
-        el('div', { class: 'bar-row' },
+      ...ranked.map((item, pos) => {
+        const color = TILE_COLORS[pos % TILE_COLORS.length];
+        return el('div', { class: 'bar-row' },
           el('div', {
             class: 'bar-row__fill',
             style: {
               width: `${Math.round((item.points / maxPts) * 100)}%`,
-              background: TILE_COLORS[pos % TILE_COLORS.length]
+              background: color
             }
           }),
           el('div', { class: 'bar-row__content' },
-            el('span', {}, `${pos + 1}. ${item.label}`),
-            el('span', { class: 'tabular' }, `${item.points} Pkt.`)
+            el('span', { class: 'bar-row__label' },
+              el('span', { class: 'bar-row__key', style: { background: color } }, `#${pos + 1}`),
+              el('span', {}, item.label)
+            ),
+            el('span', { class: 'tabular' },
+              `${item.points} Pkt.${item.firstChoices ? ` · ${item.firstChoices}× #1` : ''}`
+            )
           )
-        )
-      )
+        );
+      })
     );
   } else if (slide.type === 'scale') {
     const maxScale = slide.maxScale || 5;
@@ -304,7 +356,8 @@ function renderSlideStage(slide) {
           el('strong', { style: { fontSize: '1.2rem' } }, st.label),
           el('div', {},
             el('div', { class: 'scale-track' },
-              el('div', { class: 'scale-track__fill', style: { width: `${pct.toFixed(1)}%` } })
+              el('div', { class: 'scale-track__fill', style: { width: `${pct.toFixed(1)}%` } }),
+              st.count > 0 ? el('div', { class: 'scale-track__marker', style: { left: `${pct.toFixed(1)}%` } }) : null
             ),
             el('div', { style: { display: 'flex', justifyContent: 'space-between', marginTop: '0.35rem' }, class: 'hint' },
               el('span', {}, slide.minLabel || '1'),
@@ -319,8 +372,11 @@ function renderSlideStage(slide) {
     const entries = agg.entries || [];
     body = entries.length
       ? el('div', { class: 'open-stage-grid' },
-          ...entries.slice(0, 12).map((e) =>
-            el('article', { class: 'open-stage-card' },
+          ...entries.slice(0, 12).map((e, idx) =>
+            el('article', {
+              class: 'open-stage-card',
+              style: { borderLeftColor: TILE_COLORS[idx % TILE_COLORS.length] }
+            },
               el('p', { style: { margin: '0 0 0.5rem' } }, e.text),
               el('span', { class: 'hint', style: { margin: 0 } }, `${e.author}${e.branch ? ` · ${e.branch}` : ''}`)
             )
@@ -354,7 +410,7 @@ function renderSlideStage(slide) {
       : el('div', { class: 'card' }, el('p', { class: 'stage-subtitle' }, 'Stellt eure Fragen und Ideen über das Handy!'));
   }
 
-  return el('section', { style: { display: 'flex', flexDirection: 'column', gap: '1.4rem' } }, head, body);
+  return el('section', { class: 'stage-enter', style: { display: 'flex', flexDirection: 'column', gap: '1.4rem' } }, head, body);
 }
 
 function renderLeaderboardOrPodium() {
@@ -401,7 +457,7 @@ function renderLeaderboardOrPodium() {
     )
   );
 
-  return el('section', { style: { display: 'flex', flexDirection: 'column', gap: '1.25rem' } },
+  return el('section', { class: 'stage-enter', style: { display: 'flex', flexDirection: 'column', gap: '1.25rem' } },
     el('h1', { class: 'stage-title' }, isPodium ? `Siegerehrung – ${state.quizTitle}` : 'Aktuelle Quiz-Rangliste'),
     podium,
     table

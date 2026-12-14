@@ -81,15 +81,24 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const p1 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p1-id' }, transports: ['websocket'] });
   const p2 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p2-id' }, transports: ['websocket'] });
 
-  await Promise.all([
+  const [hostState1, , p1InitState] = await Promise.all([
     waitForEvent(host, 'state:host'),
     waitForEvent(beamer, 'state:beamer'),
     waitForEvent(p1, 'state:player'),
     waitForEvent(p2, 'state:player')
   ]);
+  const liveCode = hostState1.joinCode;
+  assert.match(liveCode, /^\d{6}$/);
+  assert.equal(p1InitState.joinCode, null);
 
-  assert.equal((await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck' })).ok, true);
-  assert.equal((await emitAck(p2, 'player:join', { playerId: 'p2-id', name: 'Lukas', branch: 'Wien' })).ok, true);
+  // Room code is mandatory
+  const missingCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck' });
+  assert.equal(missingCodeJoin.ok, false);
+  const wrongCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck', joinCode: '000000' });
+  assert.equal(wrongCodeJoin.ok, false);
+
+  assert.equal((await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck', joinCode: liveCode })).ok, true);
+  assert.equal((await emitAck(p2, 'player:join', { playerId: 'p2-id', name: 'Lukas', branch: 'Wien', joinCode: liveCode })).ok, true);
 
   // 3. Quiz slide + anti-cheat + reveal
   const quizWait = waitForEvent(p1, 'state:player', (s) => s.mode === 'slide' && s.slide?.type === 'quiz');
@@ -185,16 +194,25 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const afterSlideReset = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
   assert.equal(afterSlideReset.currentAggregate.responseCount, 0);
 
-  // 7. Create second quiz, verify parallel room isolation, set live, duplicate, rename, export
+  // 7. Create second quiz, verify parallel room join strictly via 6-digit code, set live, duplicate, rename, export
+  const room2HostWait = waitForEvent(host, 'state:host', (s) => s.quizSlug === 'sommerfest-pubquiz');
   const created = await emitAck(host, 'host:createQuiz', { title: 'Sommerfest Pubquiz', template: 'blank' });
   assert.equal(created.ok, true);
   assert.equal(created.slug, 'sommerfest-pubquiz');
+  const room2HostState = await room2HostWait;
+  const room2Code = room2HostState.joinCode;
+  assert.match(room2Code, /^\d{6}$/);
+  assert.notEqual(room2Code, liveCode);
 
-  const pRoom2 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p-r2', quizSlug: created.slug }, transports: ['websocket'] });
-  const r2State = await waitForEvent(pRoom2, 'state:player');
-  assert.equal(r2State.quizSlug, 'sommerfest-pubquiz');
-  assert.equal(r2State.totalSlides, 2);
-  await emitAck(pRoom2, 'player:join', { playerId: 'p-r2', name: 'Clara', branch: 'Graz' });
+  // Connect on / without ?q= and join parallel quiz using only its 6-digit joinCode
+  const pRoom2 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p-r2' }, transports: ['websocket'] });
+  await waitForEvent(pRoom2, 'state:player');
+  const joinedR2 = await emitAck(pRoom2, 'player:join', { playerId: 'p-r2', name: 'Clara', branch: 'Graz', joinCode: room2Code });
+  assert.equal(joinedR2.ok, true);
+  assert.equal(joinedR2.quizSlug, 'sommerfest-pubquiz');
+  assert.equal(joinedR2.isLive, false);
+  // Restore host selection to live quiz before clean shutdown/exports check
+  await emitAck(host, 'host:selectQuiz', { quizId: hostState1.quizId });
 
   // Clean shutdown of Server #1
   host.disconnect();
@@ -270,13 +288,14 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   const host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
   const beamer = ioClient(baseUrl, { auth: { role: 'beamer' }, transports: ['websocket'] });
   clients.push(host, beamer);
-  await Promise.all([waitForEvent(host, 'state:host'), waitForEvent(beamer, 'state:beamer')]);
+  const [matrixHostState] = await Promise.all([waitForEvent(host, 'state:host'), waitForEvent(beamer, 'state:beamer')]);
+  const matrixCode = matrixHostState.joinCode;
 
   // 1. Kick-while-disconnected + refresh: kicked playerId must NOT auto-restore
   const pKick = ioClient(baseUrl, { auth: { role: 'player', playerId: 'kick-p1' }, transports: ['websocket'] });
   clients.push(pKick);
   await waitForEvent(pKick, 'state:player');
-  const joinKick = await emitAck(pKick, 'player:join', { playerId: 'kick-p1', name: 'KickMe', branch: 'Graz' });
+  const joinKick = await emitAck(pKick, 'player:join', { playerId: 'kick-p1', name: 'KickMe', branch: 'Graz', joinCode: matrixCode });
   assert.equal(joinKick.ok, true);
   pKick.disconnect();
 
@@ -292,7 +311,7 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   const pStay = ioClient(baseUrl, { auth: { role: 'player', playerId: 'stay-p1' }, transports: ['websocket'] });
   clients.push(pStay);
   await waitForEvent(pStay, 'state:player');
-  await emitAck(pStay, 'player:join', { playerId: 'stay-p1', name: 'StayUser', branch: 'Wien' });
+  await emitAck(pStay, 'player:join', { playerId: 'stay-p1', name: 'StayUser', branch: 'Wien', joinCode: matrixCode });
   await emitAck(host, 'host:toggleOption', { option: 'joinLocked', value: true });
   pStay.disconnect();
 

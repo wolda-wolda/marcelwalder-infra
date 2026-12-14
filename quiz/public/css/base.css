@@ -399,3 +399,145 @@ dialog p {
     animation: reactionFadeOnly 1.8s ease forwards;
   }
 }
+
+/* Keycaps, Live Dot, Accessible Switch & Segmented Controls */
+.kbd {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0.1rem 0.38rem;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  line-height: 1.25;
+}
+
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 8px;
+  background: #94A3B8;
+}
+
+.live-dot.is-online {
+  background: #16A34A;
+}
+
+.toggle-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 44px;
+  height: 24px;
+  flex: 0 0 44px;
+  margin: 0;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.toggle-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 160ms ease;
+}
+
+.toggle-switch:checked {
+  background: var(--petrol);
+}
+
+.toggle-switch.toggle-switch--warn:checked {
+  background: var(--crimson);
+}
+
+.toggle-switch:checked::after {
+  transform: translateX(20px);
+}
+
+.toggle-switch:focus-visible {
+  outline: 3px solid rgba(200, 30, 43, 0.35);
+  outline-offset: 3px;
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.segmented__btn {
+  min-height: 36px;
+  padding: 0.35rem 0.8rem;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 130ms ease, color 130ms ease;
+}
+
+.segmented__btn:hover:not(:disabled) {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.segmented__btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
+}
+
+.segmented__btn.is-active--crimson {
+  background: var(--crimson);
+  color: #fff;
+  border-color: var(--crimson);
+}
+
+.segmented__btn.is-active--petrol {
+  background: var(--petrol);
+  color: #fff;
+  border-color: var(--petrol);
+}
+
+.segmented__btn.is-active--ochre {
+  background: var(--ochre-soft);
+  color: #92400E;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+@keyframes stageEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .stage-enter {
+    animation: stageEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}

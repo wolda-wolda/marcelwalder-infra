@@ -77,54 +77,115 @@
   padding: 0.65rem 0.8rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
+  border-left: 3px solid transparent;
   background: var(--surface);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.slide-nav-item:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-muted);
 }
 
 .slide-nav-item.is-active {
-  border-color: var(--crimson);
+  border-color: var(--border);
+  border-left: 3px solid var(--crimson);
   background: var(--crimson-soft);
 }
 
 .control-group {
-  margin-top: 0.9rem;
-  padding-top: 0.9rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
   border-top: 1px solid var(--border);
 }
 
 .control-group__label {
   display: block;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--ink-muted);
-  margin-bottom: 0.45rem;
+  margin-bottom: 0.55rem;
 }
 
 .control-bar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
+}
+
+.session-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.control-split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
 }
 
 .option-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 0.55rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.6rem;
 }
 
-.option-toggle {
+.option-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.55rem 0.75rem;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.85rem;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface-muted);
+  cursor: pointer;
+}
+
+.option-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.option-row__title {
   font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.option-row__desc {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+}
+
+.roster-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.roster-row__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
   font-weight: 500;
 }
 

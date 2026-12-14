@@ -699,10 +699,14 @@ export class QuizStore {
     }
   }
 
-  joinPlayer(quizId, { playerId, name, branch }) {
+  joinPlayer(quizId, { playerId, name, branch, joinCode }) {
     const quiz = this.requireQuiz(quizId);
     const id = sanitizeText(playerId || '', 64) || crypto.randomUUID();
     const existing = quiz.players[id];
+    const cleanCode = String(joinCode || '').replace(/\s+/g, '');
+    if (!existing && (!cleanCode || cleanCode !== quiz.joinCode)) {
+      throw new Error('Bitte gib den gültigen 6-stelligen Raum-Code vom Beamer ein.');
+    }
     if (quiz.joinLocked && !existing) {
       throw new Error('Der Beitritt ist aktuell von der Moderation pausiert.');
     }
@@ -1440,7 +1444,7 @@ export class QuizStore {
     return {
       quizId: ctx.quizId,
       quizSlug: ctx.quizSlug,
-      joinCode: ctx.joinCode,
+      joinCode: myPlayer ? ctx.joinCode : null,
       quizTitle: ctx.quizTitle,
       serverTime: ctx.serverTime,
       mode: ctx.mode,

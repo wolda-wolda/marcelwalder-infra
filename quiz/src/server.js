@@ -390,16 +390,30 @@ export async function createAppServer({
 
     socket.on('player:join', (payload, ack) => {
       try {
+        const rawCode = String(payload?.joinCode || '').replace(/\s+/g, '');
+        if (/^\d{6}$/.test(rawCode)) {
+          const matchedQuiz = store.resolveQuizByCodeOrSlug(rawCode);
+          if (matchedQuiz && matchedQuiz.joinCode === rawCode && matchedQuiz.id !== socket.data.quizId) {
+            socket.leave(roomPlayers(socket.data.quizId));
+            socket.data.quizId = matchedQuiz.id;
+            socket.data.followLive = Boolean(matchedQuiz.isLive);
+            socket.join(roomPlayers(matchedQuiz.id));
+          }
+        }
         const qId = socket.data.quizId;
         const player = store.joinPlayer(qId, {
           playerId: payload?.playerId || socket.data.playerId,
           name: payload?.name,
-          branch: payload?.branch
+          branch: payload?.branch,
+          joinCode: rawCode
         });
         socket.data.playerId = player.id;
         socket.emit('state:player', store.getPlayerState(qId, socket.data.playerId));
         scheduleBroadcast(qId);
-        if (typeof ack === 'function') ack({ ok: true, player });
+        if (typeof ack === 'function') {
+          const joinedQuiz = store.requireQuiz(qId);
+          ack({ ok: true, player, quizSlug: joinedQuiz.slug, isLive: Boolean(joinedQuiz.isLive) });
+        }
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
       }

@@ -173,6 +173,7 @@ function buildLiveTab() {
   const activeCount = Math.max(state.connectedCount || 0, state.playerCount || 0);
   const respPct = activeCount > 0 ? Math.min(100, Math.round((respCount / activeCount) * 100)) : 0;
 
+  const revealedSet = new Set(state.revealedSlideIds || []);
   const slideNav = el('div', { class: 'card' },
     el('h2', { style: { margin: '0 0 0.75rem', fontSize: '1.05rem' } }, `Folien-Ablauf (${state.slides.length})`),
     el('div', { class: 'slide-nav-list' },
@@ -182,9 +183,11 @@ function buildLiveTab() {
           class: `slide-nav-item ${state.mode === 'slide' && state.currentSlideIndex === idx ? 'is-active' : ''}`,
           onClick: () => emitHost('host:goToSlide', { index: idx })
         },
-          el('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '0.4rem' } },
+          el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' } },
             el('span', { class: 'pill pill--petrol' }, `${idx + 1}. ${SLIDE_TYPE_LABELS[s.type] || s.type}`),
-            el('span', { class: 'hint tabular', style: { margin: 0 } }, `${countsMap[s.id] || 0} Antw.`)
+            el('span', { class: 'hint tabular', style: { margin: 0 } },
+              `${countsMap[s.id] || 0} Antw.${revealedSet.has(s.id) ? ' · ✓' : ''}`
+            )
           ),
           el('span', { style: { fontWeight: 600, fontSize: '0.92rem' } }, s.title)
         )
@@ -195,113 +198,127 @@ function buildLiveTab() {
   const stageControls = el('div', { class: 'card' },
     el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } },
       el('h2', { style: { margin: 0, fontSize: '1.1rem' } }, 'Bühnen-Steuerung'),
-      el('span', { class: 'hint', style: { margin: 0 } }, 'Tasten: ← / → Folie · Leertaste Auflösen')
+      el('span', { class: 'hint', style: { margin: 0, display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' } },
+        el('kbd', { class: 'kbd' }, '←'),
+        el('kbd', { class: 'kbd' }, '→'),
+        ' Folie · ',
+        el('kbd', { class: 'kbd' }, 'Leertaste'),
+        ' Auflösen'
+      )
     ),
 
     el('div', { class: 'control-group' },
-      el('span', { class: 'control-group__label' }, '1. Quiz-Ablauf & Beamer-Modus'),
-      el('div', { class: 'control-bar' },
-        el('button', {
-          type: 'button',
-          class: 'btn btn--sm btn--petrol',
-          onClick: () => emitHost('host:startQuiz', {}, 'Quiz ab Folie 1 gestartet!')
-        }, '▶ Quiz starten (Folie 1)'),
-        el('button', {
-          type: 'button',
-          class: `btn btn--sm ${state.quizLocked ? 'btn--danger' : ''}`,
-          onClick: () => emitHost('host:toggleOption', { option: 'quizLocked', value: !state.quizLocked }, state.quizLocked ? 'Quiz entsperrt.' : 'Quiz gesperrt.')
-        }, state.quizLocked ? '🔓 Quiz entsperren' : '🔒 Quiz sperren'),
-        el('button', {
-          type: 'button',
-          class: 'btn btn--sm',
-          onClick: async () => {
-            const ok = await confirmDialog({
-              title: 'Quiz neu starten?',
-              body: 'Alle Antworten und Punkte werden zurückgesetzt und das Quiz kehrt in die Lobby zurück – alle angemeldeten Teilnehmenden bleiben im Raum.',
-              confirmLabel: 'Neu starten',
-              danger: true
-            });
-            if (ok) emitHost('host:restartQuiz', { keepPlayers: true, clearQa: false }, 'Quiz neu gestartet (Teilnehmende behalten).');
-          }
-        }, '↺ Quiz neu starten')
-      ),
-      el('div', { class: 'control-bar', style: { marginTop: '0.5rem' } },
-        el('button', {
-          type: 'button',
-          class: `btn btn--sm ${state.mode === 'lobby' ? 'btn--primary' : ''}`,
-          onClick: () => emitHost('host:setMode', { mode: 'lobby' })
-        }, 'Lobby / QR-Code'),
-        el('button', {
-          type: 'button',
-          class: `btn btn--sm ${state.mode === 'slide' ? 'btn--primary' : ''}`,
-          onClick: () => emitHost('host:setMode', { mode: 'slide' })
-        }, 'Aktive Folie'),
-        el('button', {
-          type: 'button',
-          class: `btn btn--sm ${state.mode === 'leaderboard' ? 'btn--primary' : ''}`,
-          onClick: () => emitHost('host:setMode', { mode: 'leaderboard' })
-        }, 'Zwischenstand'),
-        el('button', {
-          type: 'button',
-          class: `btn btn--sm ${state.mode === 'podium' ? 'btn--primary' : ''}`,
-          onClick: () => emitHost('host:setMode', { mode: 'podium' })
-        }, 'Siegerehrung (Podest)')
+      el('span', { class: 'control-group__label' }, '1. Beamer-Ansicht & Sitzung'),
+      el('div', { class: 'session-strip' },
+        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Beamer-Ansicht' },
+          [
+            { id: 'lobby', label: 'Lobby & Code' },
+            { id: 'slide', label: 'Aktive Folie' },
+            { id: 'leaderboard', label: 'Zwischenstand' },
+            { id: 'podium', label: 'Siegerehrung' }
+          ].map((m) =>
+            el('button', {
+              type: 'button',
+              class: `segmented__btn ${state.mode === m.id ? 'is-active is-active--crimson' : ''}`,
+              'aria-pressed': String(state.mode === m.id),
+              onClick: () => emitHost('host:setMode', { mode: m.id })
+            }, m.label)
+          )
+        ),
+        el('div', { class: 'control-bar' },
+          el('button', {
+            type: 'button',
+            class: `btn btn--sm ${state.mode === 'lobby' ? 'btn--petrol' : ''}`,
+            onClick: () => emitHost('host:startQuiz', {}, 'Quiz ab Folie 1 gestartet!')
+          }, '▶ Quiz starten (Folie 1)'),
+          el('button', {
+            type: 'button',
+            class: `btn btn--sm ${state.quizLocked ? 'btn--danger' : ''}`,
+            onClick: () => emitHost('host:toggleOption', { option: 'quizLocked', value: !state.quizLocked }, state.quizLocked ? 'Quiz fortgesetzt.' : 'Quiz pausiert.')
+          }, state.quizLocked ? '▶ Quiz fortsetzen' : '⏸ Quiz pausieren'),
+          el('button', {
+            type: 'button',
+            class: 'btn btn--sm',
+            onClick: async () => {
+              const ok = await confirmDialog({
+                title: 'Quiz neu starten?',
+                body: 'Alle Antworten und Punkte werden zurückgesetzt und das Quiz kehrt in die Lobby zurück – alle angemeldeten Teilnehmenden bleiben im Raum.',
+                confirmLabel: 'Neu starten',
+                danger: true
+              });
+              if (ok) emitHost('host:restartQuiz', { keepPlayers: true, clearQa: false }, 'Quiz neu gestartet (Teilnehmende behalten).');
+            }
+          }, '↺ Neu starten')
+        )
       )
     ),
 
     slide
       ? el('div', { class: 'control-group' },
-          el('span', { class: 'control-group__label' }, '2. Aktuelle Folie & Abstimmung'),
-          el('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' } },
-            el('span', { class: 'pill pill--crimson' },
-              `Folie ${state.currentSlideIndex + 1}/${state.slides.length}: ${SLIDE_TYPE_LABELS[slide.type]} · Status: ${state.slidePhase === 'open' ? 'Offen' : (state.slidePhase === 'locked' ? 'Gesperrt' : 'Aufgelöst')}`
+          el('span', { class: 'control-group__label' }, '2. Aktuelle Folie steuern'),
+          el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } },
+            el('div', { style: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' } },
+              el('span', { class: 'pill pill--crimson' },
+                `Folie ${state.currentSlideIndex + 1}/${state.slides.length} · ${SLIDE_TYPE_LABELS[slide.type]}`
+              ),
+              el('span', { class: `pill ${state.slidePhase === 'open' ? 'pill--petrol' : (state.slidePhase === 'locked' ? 'pill--ochre' : '')}` },
+                `Status: ${state.slidePhase === 'open' ? 'Offen' : (state.slidePhase === 'locked' ? 'Gesperrt' : 'Aufgelöst')}`
+              ),
+              state.quizLocked ? el('span', { class: 'pill pill--ochre' }, '⏸ Pausiert') : null
             ),
             el('span', { class: 'pill tabular' }, `${respCount} / ${activeCount} Antworten (${respPct}%)`)
           ),
           el('div', { class: 'progress-track' },
             el('div', { class: 'progress-fill', style: { width: `${respPct}%` } })
           ),
-          el('h3', { style: { margin: '0.65rem 0 0.25rem' } }, slide.title),
+          el('h3', { style: { margin: '0.7rem 0 0.25rem' } }, slide.title),
           slide.type === 'quiz'
             ? el('p', { class: 'hint' }, `Richtige Antwort (nur Host): ${slide.options[slide.correctIndex]}`)
             : (slide.type === 'estimate'
                 ? el('p', { class: 'hint' }, `Zielwert (nur Host): ${slide.correctValue} ${slide.unit}`)
                 : null),
-          el('div', { class: 'control-bar' },
-            el('button', {
-              type: 'button',
-              class: 'btn btn--sm',
-              disabled: state.currentSlideIndex <= 0,
-              onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex - 1 })
-            }, '◀ Zurück'),
-            el('button', {
-              type: 'button',
-              class: 'btn btn--sm',
-              disabled: state.currentSlideIndex >= state.slides.length - 1,
-              onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex + 1 })
-            }, 'Weiter ▶'),
-            el('button', {
-              type: 'button',
-              class: `btn btn--sm ${state.slidePhase === 'locked' ? 'btn--primary' : ''}`,
-              onClick: () => emitHost('host:setPhase', { phase: 'locked' })
-            }, 'Sperren'),
-            el('button', {
-              type: 'button',
-              class: `btn btn--sm ${state.slidePhase === 'revealed' ? 'btn--petrol' : ''}`,
-              onClick: () => emitHost('host:setPhase', { phase: 'revealed' })
-            }, 'Auflösen & Punkte'),
-            el('button', {
-              type: 'button',
-              class: `btn btn--sm ${state.slidePhase === 'open' ? 'btn--primary' : ''}`,
-              onClick: () => emitHost('host:setPhase', { phase: 'open' })
-            }, 'Neu öffnen'),
-            (slide.type === 'quiz' || slide.type === 'estimate')
-              ? el('button', {
+          el('div', { class: 'control-split' },
+            el('div', { class: 'control-bar' },
+              el('button', {
+                type: 'button',
+                class: 'btn btn--sm',
+                disabled: state.currentSlideIndex <= 0,
+                onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex - 1 })
+              }, '◀ Zurück'),
+              el('button', {
+                type: 'button',
+                class: 'btn btn--sm',
+                disabled: state.currentSlideIndex >= state.slides.length - 1,
+                onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex + 1 })
+              }, 'Weiter ▶'),
+              el('div', { class: 'segmented', role: 'group', 'aria-label': 'Folien-Status' },
+                el('button', {
                   type: 'button',
-                  class: 'btn btn--sm',
-                  onClick: () => emitHost('host:extendTimer', { seconds: 10 })
-                }, '+10 Sek.')
-              : null,
+                  class: `segmented__btn ${state.slidePhase === 'open' ? 'is-active' : ''}`,
+                  'aria-pressed': String(state.slidePhase === 'open'),
+                  onClick: () => emitHost('host:setPhase', { phase: 'open' })
+                }, 'Offen'),
+                el('button', {
+                  type: 'button',
+                  class: `segmented__btn ${state.slidePhase === 'locked' ? 'is-active is-active--ochre' : ''}`,
+                  'aria-pressed': String(state.slidePhase === 'locked'),
+                  onClick: () => emitHost('host:setPhase', { phase: 'locked' })
+                }, 'Sperren'),
+                el('button', {
+                  type: 'button',
+                  class: `segmented__btn ${state.slidePhase === 'revealed' ? 'is-active is-active--petrol' : ''}`,
+                  'aria-pressed': String(state.slidePhase === 'revealed'),
+                  onClick: () => emitHost('host:setPhase', { phase: 'revealed' })
+                }, 'Auflösen & Punkte')
+              ),
+              (slide.type === 'quiz' || slide.type === 'estimate')
+                ? el('button', {
+                    type: 'button',
+                    class: 'btn btn--sm',
+                    onClick: () => emitHost('host:extendTimer', { seconds: 10 })
+                  }, '+10 Sek.')
+                : null
+            ),
             el('button', {
               type: 'button',
               class: 'btn btn--sm',
@@ -320,23 +337,48 @@ function buildLiveTab() {
       : null,
 
     el('div', { class: 'control-group' },
-      el('span', { class: 'control-group__label' }, '3. Beamer-Anzeige & Teilnahme-Optionen'),
+      el('span', { class: 'control-group__label' }, '3. Beamer- & Raum-Optionen'),
       el('div', { class: 'option-grid' },
         [
-          { key: 'showQrOverlay', label: 'QR-Code-Ecke auf Beamer einblenden' },
-          { key: 'hideResults', label: 'Ergebnisse bis zur Auflösung verbergen' },
-          { key: 'reactionsEnabled', label: 'Live-Emoji-Reaktionen erlauben' },
-          { key: 'allowAnytimeQa', label: 'Q&A jederzeit offen halten' },
-          { key: 'joinLocked', label: 'Neue Registrierungen sperren' },
-          { key: 'quizLocked', label: 'Quiz sperren / pausieren' }
+          {
+            key: 'showQrOverlay',
+            title: 'QR-Code auf Beamer',
+            desc: 'Zeigt QR & Code klein in der Ecke'
+          },
+          {
+            key: 'hideResults',
+            title: 'Ergebnisse verbergen',
+            desc: 'Blendet Balken & Beiträge bis zur Auflösung aus'
+          },
+          {
+            key: 'reactionsEnabled',
+            title: 'Live-Reaktionen',
+            desc: 'Erlaubt Emoji-Reaktionen auf allen Geräten'
+          },
+          {
+            key: 'allowAnytimeQa',
+            title: 'Q&A jederzeit offen',
+            desc: 'Ideenwand auch außerhalb der Q&A-Folie nutzbar'
+          },
+          {
+            key: 'joinLocked',
+            title: 'Beitritt sperren',
+            desc: 'Blockiert neue Anmeldungen (aktive bleiben drin)',
+            warn: true
+          }
         ].map((opt) =>
-          el('label', { class: 'option-toggle' },
+          el('label', { class: 'option-row' },
+            el('span', { class: 'option-row__text' },
+              el('span', { class: 'option-row__title' }, opt.title),
+              el('span', { class: 'option-row__desc' }, opt.desc)
+            ),
             el('input', {
               type: 'checkbox',
+              role: 'switch',
+              class: `toggle-switch ${opt.warn ? 'toggle-switch--warn' : ''}`,
               checked: Boolean(state[opt.key]),
               onChange: (e) => emitHost('host:toggleOption', { option: opt.key, value: e.target.checked })
-            }),
-            opt.label
+            })
           )
         )
       )
@@ -411,8 +453,11 @@ function buildLiveTab() {
     state.leaderboard.length
       ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '300px', overflowY: 'auto' } },
           ...state.leaderboard.map((p) =>
-            el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', padding: '0.45rem 0.65rem', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)' } },
-              el('span', {}, `${p.rank}. ${p.name} (${p.branch}) · ${p.score} Pkt.`),
+            el('div', { class: 'roster-row' },
+              el('span', { class: 'roster-row__name' },
+                el('span', { class: `live-dot ${p.connected ? 'is-online' : ''}`, title: p.connected ? 'Verbunden' : 'Getrennt' }),
+                el('span', {}, `${p.rank}. ${p.name} (${p.branch}) · ${p.score} Pkt.`)
+              ),
               el('button', {
                 type: 'button',
                 class: 'btn btn--sm',
@@ -1033,7 +1078,21 @@ function renderHostApp() {
         ? el('span', { class: 'pill pill--crimson' }, 'LIVE auf Haupt-URL (/)')
         : el('span', { class: 'pill pill--ochre' }, `Parallel-Raum: /?q=${state.quizSlug}`),
       state.joinCode
-        ? el('span', { class: 'pill tabular' }, `Code: ${formatJoinCode(state.joinCode)}`)
+        ? el('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.4rem' } },
+            el('span', { class: 'pill tabular' }, `Code: ${formatJoinCode(state.joinCode)}`),
+            el('button', {
+              type: 'button',
+              class: 'btn btn--sm',
+              onClick: async () => {
+                try {
+                  await navigator.clipboard.writeText(state.joinCode);
+                  showToast(`Raum-Code ${formatJoinCode(state.joinCode)} kopiert!`, 'success');
+                } catch {
+                  showToast(`Raum-Code: ${formatJoinCode(state.joinCode)}`, 'info');
+                }
+              }
+            }, 'Code kopieren')
+          )
         : null
     ),
     !state.isLive
