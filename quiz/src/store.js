@@ -870,13 +870,19 @@ export class QuizStore {
     return storedPayload;
   }
 
+  isQaSubmissionOpen(quiz) {
+    if (!quiz || quiz.quizLocked) return false;
+    const slide = this.getCurrentSlide(quiz);
+    if (quiz.mode === 'slide' && slide?.type === 'qa') {
+      return quiz.slidePhase === 'open';
+    }
+    return Boolean(quiz.allowAnytimeQa);
+  }
+
   submitQa(quizId, playerId, { text, anonymous }) {
     const quiz = this.requireQuiz(quizId);
-    if (quiz.quizLocked) throw new Error('Dieses Quiz ist aktuell von der Moderation gesperrt.');
-    const slide = this.getCurrentSlide(quiz);
-    const qaOpen = quiz.allowAnytimeQa || (quiz.mode === 'slide' && slide?.type === 'qa');
-    if (!qaOpen) {
-      throw new Error('Die Q&A-Ideenwand ist aktuell pausiert.');
+    if (!this.isQaSubmissionOpen(quiz)) {
+      throw new Error('Die Q&A-Ideenwand ist aktuell pausiert oder gesperrt.');
     }
     const cleanText = sanitizeMultilineText(text, 280);
     if (cleanText.length < 3) {
@@ -915,7 +921,9 @@ export class QuizStore {
 
   toggleQaUpvote(quizId, playerId, qaId) {
     const quiz = this.requireQuiz(quizId);
-    if (quiz.quizLocked) throw new Error('Dieses Quiz ist aktuell von der Moderation gesperrt.');
+    if (!this.isQaSubmissionOpen(quiz)) {
+      throw new Error('Die Q&A-Ideenwand ist aktuell pausiert oder gesperrt.');
+    }
     if (!playerId) throw new Error('Bitte melde dich zuerst an.');
     const item = quiz.qaItems.find((q) => q.id === qaId && !q.hidden);
     if (!item) throw new Error('Beitrag nicht gefunden.');
@@ -988,7 +996,7 @@ export class QuizStore {
   startTimerForSlide(quiz, slide) {
     const now = Date.now();
     quiz.slideStartedAt = now;
-    if ((slide.type === 'quiz' || slide.type === 'estimate') && slide.durationSec > 0) {
+    if (!quiz.quizLocked && (slide.type === 'quiz' || slide.type === 'estimate') && slide.durationSec > 0) {
       quiz.slideEndsAt = now + slide.durationSec * 1000;
     } else {
       quiz.slideEndsAt = null;
@@ -1027,6 +1035,7 @@ export class QuizStore {
       quiz.revealedSlideIds = quiz.revealedSlideIds.filter((id) => id !== slide.id);
       this.startTimerForSlide(quiz, slide);
     } else if (phase === 'locked') {
+      quiz.revealedSlideIds = quiz.revealedSlideIds.filter((id) => id !== slide.id);
       quiz.slideEndsAt = null;
       this.armSlideTimer(quiz);
     } else if (phase === 'revealed') {
@@ -1056,9 +1065,14 @@ export class QuizStore {
     const allowed = new Set(['allowAnytimeQa', 'showQrOverlay', 'hideResults', 'reactionsEnabled', 'joinLocked', 'quizLocked']);
     if (!allowed.has(option)) throw new Error('Unbekannte Option.');
     quiz[option] = typeof value === 'boolean' ? value : !quiz[option];
-    if (option === 'quizLocked' && quiz.quizLocked) {
-      quiz.slideEndsAt = null;
-      this.armSlideTimer(quiz);
+    if (option === 'quizLocked') {
+      if (quiz.quizLocked) {
+        quiz.slideEndsAt = null;
+        this.armSlideTimer(quiz);
+      } else if (quiz.mode === 'slide' && quiz.slidePhase === 'open') {
+        const slide = this.getCurrentSlide(quiz);
+        if (slide) this.startTimerForSlide(quiz, slide);
+      }
     }
     this.saveQuizMeta(quiz);
   }
@@ -1109,7 +1123,17 @@ export class QuizStore {
     delete quiz.responses[slide.id];
     quiz.revealedSlideIds = quiz.revealedSlideIds.filter((id) => id !== slide.id);
     quiz.slidePhase = 'open';
-    this.startTimerForSlide(quiz, slide);
+    if (quiz.mode === 'slide') {
+      this.startTimerForSlide(quiz, slide);
+    } else {
+      quiz.slideStartedAt = null;
+      quiz.slideEndsAt = null;
+      this.armSlideTimer(quiz);
+    }
+    if (slide.type === 'qa') {
+      quiz.qaItems = [];
+      this.db.stmt.deleteQaByQuiz.run(quiz.id);
+    }
     this.db.stmt.deleteResponsesBySlide.run(quiz.id, slide.id);
     this.recomputeScores(quiz);
     this.saveQuizMeta(quiz);
@@ -1188,7 +1212,16 @@ export class QuizStore {
       || (slide.id === this.getCurrentSlide(quiz)?.id && quiz.slidePhase === 'revealed');
     const slideResponses = quiz.responses[slide.id] || {};
     const responseEntries = Object.entries(slideResponses);
-    const responseCount = responseEntries.length;
+    const responseCount = slide.type === 'qa'
+      ? quiz.qaItems.filter((q) => !q.hidden).length
+      : responseEntries.length;
+
+    if (!includeSecrets && quiz.hideResults && !isRevealed) {
+      return {
+        responseCount,
+        hidden: true
+      };
+    }
 
     if (slide.type === 'poll' || slide.type === 'quiz') {
       const counts = slide.options.map(() => 0);
@@ -1384,6 +1417,7 @@ export class QuizStore {
       slideStartedAt: quiz.slideStartedAt,
       slideEndsAt: quiz.slideEndsAt,
       allowAnytimeQa: quiz.allowAnytimeQa,
+      hideResults: quiz.hideResults,
       reactionsEnabled: quiz.reactionsEnabled,
       joinLocked: quiz.joinLocked,
       quizLocked: quiz.quizLocked,
@@ -1416,6 +1450,7 @@ export class QuizStore {
       slideStartedAt: ctx.slideStartedAt,
       slideEndsAt: ctx.slideEndsAt,
       allowAnytimeQa: ctx.allowAnytimeQa,
+      hideResults: ctx.hideResults,
       reactionsEnabled: ctx.reactionsEnabled,
       joinLocked: ctx.joinLocked,
       quizLocked: ctx.quizLocked,
@@ -1506,7 +1541,12 @@ export class QuizStore {
       currentSlide: slide,
       currentAggregate: this.aggregateSlide(quiz, slide, { includeSecrets: true }),
       responseCountsBySlide: Object.fromEntries(
-        quiz.slides.map((s) => [s.id, Object.keys(quiz.responses[s.id] || {}).length])
+        quiz.slides.map((s) => [
+          s.id,
+          s.type === 'qa'
+            ? quiz.qaItems.filter((q) => !q.hidden).length
+            : Object.keys(quiz.responses[s.id] || {}).length
+        ])
       ),
       leaderboard,
       qaItems: [...quiz.qaItems]

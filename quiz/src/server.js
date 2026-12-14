@@ -376,7 +376,9 @@ export async function createAppServer({
       socket.data.role = 'player';
       socket.data.followLive = followLive;
       socket.data.quizId = targetQuiz.id;
-      socket.data.playerId = typeof playerId === 'string' && playerId ? playerId : null;
+      const candidateId = typeof playerId === 'string' && playerId ? playerId : null;
+      const existingPlayer = candidateId ? store.getQuiz(targetQuiz.id)?.players[candidateId] : null;
+      socket.data.playerId = existingPlayer ? candidateId : null;
       socket.data.lastReactionAt = 0;
       if (socket.data.playerId) {
         store.setPlayerConnection(targetQuiz.id, socket.data.playerId, true);

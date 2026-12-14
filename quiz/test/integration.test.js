@@ -248,3 +248,171 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   srv2.store.dispose();
   await new Promise((resolve) => srv2.httpServer.close(resolve));
 });
+
+test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sh-asus-matrix-'));
+  const clients = [];
+  const srv = await createAppServer({
+    dataDir: tmpDir,
+    hostPin: '2026',
+    publicUrl: 'https://quiz.sh.example'
+  });
+  await new Promise((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${srv.httpServer.address().port}`;
+
+  t.after(async () => {
+    for (const c of clients) c.disconnect();
+    srv.store.dispose();
+    await new Promise((resolve) => srv.httpServer.close(resolve));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
+  const beamer = ioClient(baseUrl, { auth: { role: 'beamer' }, transports: ['websocket'] });
+  clients.push(host, beamer);
+  await Promise.all([waitForEvent(host, 'state:host'), waitForEvent(beamer, 'state:beamer')]);
+
+  // 1. Kick-while-disconnected + refresh: kicked playerId must NOT auto-restore
+  const pKick = ioClient(baseUrl, { auth: { role: 'player', playerId: 'kick-p1' }, transports: ['websocket'] });
+  clients.push(pKick);
+  await waitForEvent(pKick, 'state:player');
+  const joinKick = await emitAck(pKick, 'player:join', { playerId: 'kick-p1', name: 'KickMe', branch: 'Graz' });
+  assert.equal(joinKick.ok, true);
+  pKick.disconnect();
+
+  await emitAck(host, 'host:kickPlayer', { playerId: 'kick-p1' });
+  const pKickRefresh = ioClient(baseUrl, { auth: { role: 'player', playerId: 'kick-p1' }, transports: ['websocket'] });
+  clients.push(pKickRefresh);
+  const kickedRefreshState = await waitForEvent(pKickRefresh, 'state:player');
+  assert.equal(kickedRefreshState.myPlayer, null);
+  assert.equal(kickedRefreshState.playerCount, 0);
+  pKickRefresh.disconnect();
+
+  // Active non-kicked player stays connected on refresh even while joinLocked is true
+  const pStay = ioClient(baseUrl, { auth: { role: 'player', playerId: 'stay-p1' }, transports: ['websocket'] });
+  clients.push(pStay);
+  await waitForEvent(pStay, 'state:player');
+  await emitAck(pStay, 'player:join', { playerId: 'stay-p1', name: 'StayUser', branch: 'Wien' });
+  await emitAck(host, 'host:toggleOption', { option: 'joinLocked', value: true });
+  pStay.disconnect();
+
+  const pStayRefresh = ioClient(baseUrl, { auth: { role: 'player', playerId: 'stay-p1' }, transports: ['websocket'] });
+  clients.push(pStayRefresh);
+  const stayState = await waitForEvent(pStayRefresh, 'state:player');
+  assert.equal(stayState.myPlayer?.name, 'StayUser');
+  await emitAck(host, 'host:toggleOption', { option: 'joinLocked', value: false });
+
+  // 2. Full deck covering every slide type
+  const deck = [
+    { id: 'm-poll', type: 'poll', title: 'Single Poll', allowMultiple: false, options: ['A1', 'B1'] },
+    { id: 'm-mpoll', type: 'poll', title: 'Multi Poll', allowMultiple: true, options: ['M1', 'M2', 'M3'] },
+    { id: 'm-cloud', type: 'wordcloud', title: 'Cloud', maxEntriesPerPlayer: 2 },
+    { id: 'm-quiz', type: 'quiz', title: 'Quiz', options: ['Q1', 'Q2'], correctIndex: 0, durationSec: 30 },
+    { id: 'm-est', type: 'estimate', title: 'Estimate', min: 0, max: 100, step: 5, correctValue: 50, durationSec: 30 },
+    { id: 'm-rank', type: 'ranking', title: 'Ranking', items: ['R1', 'R2', 'R3'], maxSelect: 2 },
+    { id: 'm-scale', type: 'scale', title: 'Scale', statements: ['S1', 'S2'], maxScale: 5 },
+    { id: 'm-open', type: 'open', title: 'Open', maxLength: 120 },
+    { id: 'm-qa', type: 'qa', title: 'QA Slide' }
+  ];
+  const savedDeck = await emitAck(host, 'host:saveSlides', { slides: deck });
+  assert.equal(savedDeck.ok, true);
+
+  const sampleAnswers = [
+    { choiceIndex: 1 },
+    { choiceIndices: [0, 2] },
+    { word: 'Solidarity' },
+    { choiceIndex: 0 },
+    { value: 50 },
+    { order: [1, 0] },
+    { ratings: [4, 5] },
+    { text: 'Super Idee für alle!' }
+  ];
+
+  // Test allowAnytimeQa toggle while on slide 0 (non-QA)
+  await emitAck(host, 'host:goToSlide', { index: 0 });
+  await emitAck(host, 'host:toggleOption', { option: 'allowAnytimeQa', value: false });
+  const deniedAnytime = await emitAck(pStayRefresh, 'qa:submit', { text: 'Blocked QA?', anonymous: true });
+  assert.equal(deniedAnytime.ok, false);
+  await emitAck(host, 'host:toggleOption', { option: 'allowAnytimeQa', value: true });
+  const allowedAnytime = await emitAck(pStayRefresh, 'qa:submit', { text: 'Anytime QA?', anonymous: false });
+  assert.equal(allowedAnytime.ok, true);
+  await emitAck(host, 'host:toggleOption', { option: 'allowAnytimeQa', value: false });
+  const deniedUpvote = await emitAck(pStayRefresh, 'qa:upvote', { qaId: allowedAnytime.item.id });
+  assert.equal(deniedUpvote.ok, false);
+
+  // Enable hideResults & showQrOverlay and walk all 9 slides
+  await emitAck(host, 'host:toggleOption', { option: 'hideResults', value: true });
+  await emitAck(host, 'host:toggleOption', { option: 'showQrOverlay', value: true });
+
+  for (let i = 0; i < deck.length; i += 1) {
+    const slide = deck[i];
+    const navWait = waitForEvent(beamer, 'state:beamer', (s) => s.currentSlideIndex === i);
+    await emitAck(host, 'host:goToSlide', { index: i });
+    const bOpen = await navWait;
+    assert.equal(bOpen.showQrOverlay, true);
+    assert.equal(bOpen.slide.id, slide.id);
+    assert.equal(bOpen.aggregate.hidden, true);
+
+    if (slide.type !== 'qa') {
+      const ansOk = await emitAck(pStayRefresh, 'player:answer', sampleAnswers[i]);
+      assert.equal(ansOk.ok, true, `open answer failed for ${slide.id}`);
+    } else {
+      const qaOk = await emitAck(pStayRefresh, 'qa:submit', { text: 'Frage auf QA Folie', anonymous: false });
+      assert.equal(qaOk.ok, true);
+      const upOk = await emitAck(pStayRefresh, 'qa:upvote', { qaId: qaOk.item.id });
+      assert.equal(upOk.ok, true);
+    }
+
+    // Reveal shows data even while hideResults is true
+    const revWait = waitForEvent(beamer, 'state:beamer', (s) => s.currentSlideIndex === i && s.slidePhase === 'revealed');
+    await emitAck(host, 'host:setPhase', { phase: 'revealed' });
+    const bRev = await revWait;
+    assert.notEqual(bRev.aggregate.hidden, true);
+    assert.ok(bRev.aggregate.responseCount >= 1);
+
+    // Sperren locks submission AND un-reveals
+    const lockWait = waitForEvent(beamer, 'state:beamer', (s) => s.currentSlideIndex === i && s.slidePhase === 'locked');
+    await emitAck(host, 'host:setPhase', { phase: 'locked' });
+    const bLock = await lockWait;
+    assert.equal(bLock.aggregate.hidden, true);
+
+    if (slide.type !== 'qa') {
+      const ansBlocked = await emitAck(pStayRefresh, 'player:answer', sampleAnswers[i]);
+      assert.equal(ansBlocked.ok, false, `locked should block ${slide.id}`);
+    } else {
+      const qaBlocked = await emitAck(pStayRefresh, 'qa:submit', { text: 'Blocked on lock', anonymous: true });
+      assert.equal(qaBlocked.ok, false);
+      const upBlocked = await emitAck(pStayRefresh, 'qa:upvote', { qaId: allowedAnytime.item.id });
+      assert.equal(upBlocked.ok, false);
+    }
+
+    // Reset clears answers (and QA items on QA slide) and re-opens
+    const resetWait = waitForEvent(host, 'state:host', (s) => s.currentSlideIndex === i && s.slidePhase === 'open' && s.currentAggregate.responseCount === 0);
+    await emitAck(host, 'host:resetCurrentSlide', {});
+    const hReset = await resetWait;
+    assert.equal(hReset.currentAggregate.responseCount, 0);
+
+    // Re-submit on Neu öffnen check
+    await emitAck(host, 'host:setPhase', { phase: 'open' });
+    if (slide.type !== 'qa') {
+      const reAns = await emitAck(pStayRefresh, 'player:answer', sampleAnswers[i]);
+      assert.equal(reAns.ok, true, `re-open answer failed for ${slide.id}`);
+    } else {
+      const reQa = await emitAck(pStayRefresh, 'qa:submit', { text: 'Reopened QA', anonymous: true });
+      assert.equal(reQa.ok, true);
+    }
+  }
+
+  // Test Zurück navigation from last slide
+  const backWait = waitForEvent(beamer, 'state:beamer', (s) => s.currentSlideIndex === deck.length - 2);
+  await emitAck(host, 'host:goToSlide', { index: deck.length - 2 });
+  await backWait;
+
+  // Test reactions toggle OFF -> blocked
+  await emitAck(host, 'host:toggleOption', { option: 'reactionsEnabled', value: false });
+  const reactOff = await emitAck(pStayRefresh, 'player:reaction', { emoji: '👏' });
+  assert.equal(reactOff.ok, false);
+  await emitAck(host, 'host:toggleOption', { option: 'reactionsEnabled', value: true });
+  const reactOn = await emitAck(pStayRefresh, 'player:reaction', { emoji: '👏' });
+  assert.equal(reactOn.ok, true);
+});

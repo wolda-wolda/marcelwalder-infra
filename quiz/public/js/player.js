@@ -43,6 +43,7 @@ qaDrawer.addEventListener('close', () => { qaDrawer.returnValue = ''; });
 let state = null;
 let serverOffsetMs = 0;
 let lastRenderKey = '';
+let lastHadAnswer = false;
 let localRankingOrder = [];
 let localEstimateValue = null;
 let localMultiChoices = [];
@@ -67,19 +68,19 @@ const socket = io({
   }
 });
 
-socket.on('connect', () => {
-  const savedName = localStorage.getItem(LS_NAME);
-  const savedBranch = localStorage.getItem(LS_BRANCH) || 'Sonstige';
-  if (savedName) {
-    socket.emit('player:join', {
-      playerId: getStoredPlayerId(),
-      name: savedName,
-      branch: savedBranch
-    });
-  }
-});
+function resetLocalSession() {
+  localStorage.removeItem(LS_NAME);
+  localStorage.removeItem(LS_ID);
+  localStorage.removeItem(LS_BRANCH);
+  socket.auth.playerId = getStoredPlayerId();
+  lastRenderKey = '';
+  lastHadAnswer = false;
+}
 
 socket.on('state:player', (nextState) => {
+  if (!nextState.myPlayer && localStorage.getItem(LS_NAME)) {
+    resetLocalSession();
+  }
   serverOffsetMs = nextState.serverTime - Date.now();
   if (nextState.slideStartedAt && nextState.slideEndsAt) {
     totalSlideDurationMs = Math.max(1000, nextState.slideEndsAt - nextState.slideStartedAt);
@@ -100,9 +101,13 @@ socket.on('quiz:reaction', ({ emoji }) => {
 });
 
 socket.on('player:resetSession', ({ reason } = {}) => {
-  localStorage.removeItem(LS_NAME);
-  localStorage.removeItem(LS_ID);
-  lastRenderKey = '';
+  resetLocalSession();
+  if (state) {
+    state.myPlayer = null;
+    state.myAnswer = null;
+    renderHeaderAndDock();
+    renderMain();
+  }
   showToast(reason || 'Deine Sitzung wurde zurückgesetzt.', 'info');
 });
 
@@ -121,6 +126,14 @@ qaModalForm.addEventListener('submit', (e) => {
   });
 });
 
+function isQaInteractive(s) {
+  if (!s || s.quizLocked || !s.myPlayer) return false;
+  if (s.mode === 'slide' && s.slide?.type === 'qa') {
+    return s.slidePhase === 'open';
+  }
+  return Boolean(s.allowAnytimeQa);
+}
+
 function renderHeaderAndDock() {
   if (!state) return;
   quizTitleEl.textContent = state.quizTitle || 'Vollversammlung';
@@ -128,6 +141,7 @@ function renderHeaderAndDock() {
 
   if (!state.myPlayer) {
     dockEl.hidden = true;
+    if (qaDrawer.open) qaDrawer.close();
     return;
   }
 
@@ -142,8 +156,15 @@ function renderHeaderAndDock() {
   const qaCount = state.qaItems?.length || 0;
   qaBadgeEl.textContent = String(qaCount);
   const qaAllowed = state.allowAnytimeQa || (state.mode === 'slide' && state.slide?.type === 'qa');
+  const qaInteractive = isQaInteractive(state);
   const openBtn = document.getElementById('open-qa-btn');
   openBtn.hidden = !qaAllowed;
+  if (!qaAllowed && qaDrawer.open) qaDrawer.close();
+
+  const qaModalSubmit = qaModalForm.querySelector('button[type="submit"]');
+  qaModalInput.disabled = !qaInteractive;
+  qaModalAnon.disabled = !qaInteractive;
+  if (qaModalSubmit) qaModalSubmit.disabled = !qaInteractive;
 
   reactionBarEl.replaceChildren();
   if (state.reactionsEnabled && !state.quizLocked) {
@@ -217,10 +238,12 @@ function renderJoinForm() {
     if (!form.reportValidity()) return;
     const name = nameInput.value.trim();
     const branch = branchSelect.value;
+    const pid = getStoredPlayerId();
+    socket.auth.playerId = pid;
     localStorage.setItem(LS_NAME, name);
     localStorage.setItem(LS_BRANCH, branch);
     socket.emit('player:join', {
-      playerId: getStoredPlayerId(),
+      playerId: pid,
       name,
       branch
     }, (res) => {
@@ -291,11 +314,13 @@ function renderQaListInto(container) {
     return;
   }
 
+  const qaInteractive = isQaInteractive(state);
   container.replaceChildren(
     ...items.map((item) => {
       const voteBtn = el('button', {
         type: 'button',
         class: `qa-upvote ${item.hasUpvoted ? 'is-voted' : ''}`,
+        disabled: !qaInteractive,
         'aria-pressed': String(item.hasUpvoted),
         onClick: () => {
           socket.emit('qa:upvote', { qaId: item.id }, (res) => {
@@ -335,11 +360,15 @@ function buildSlideInteraction(slide) {
     if (!localMultiChoices.length && Array.isArray(myAnswer?.choiceIndices)) {
       localMultiChoices = [...myAnswer.choiceIndices];
     }
+    const showPollPct = (isRevealed || !state.hideResults) && !aggregate?.hidden && aggregate?.responseCount > 0;
+    const totalMulti = Math.max(1, aggregate?.responseCount || 0);
     const grid = el('div', { class: 'answer-grid' });
     const renderOpts = () => {
       grid.replaceChildren(
         ...slide.options.map((opt, idx) => {
           const picked = localMultiChoices.includes(idx);
+          const count = aggregate?.counts?.[idx] ?? 0;
+          const pct = Math.round((count / totalMulti) * 100);
           return el('button', {
             type: 'button',
             class: `answer-tile ${picked ? 'is-selected' : ''}`,
@@ -354,7 +383,10 @@ function buildSlideInteraction(slide) {
               class: 'answer-tile__key',
               style: { background: TILE_COLORS[idx % TILE_COLORS.length] }
             }, picked ? '✓' : String.fromCharCode(65 + idx)),
-            el('span', { style: { flex: 1 } }, opt)
+            el('span', { style: { flex: 1 } }, opt),
+            showPollPct
+              ? el('span', { class: 'hint tabular', style: { margin: 0 } }, `${pct}%`)
+              : null
           );
         })
       );
@@ -414,7 +446,7 @@ function buildSlideInteraction(slide) {
             style: { background: TILE_COLORS[idx % TILE_COLORS.length] }
           }, String.fromCharCode(65 + idx)),
           el('span', { style: { flex: 1 } }, opt),
-          (isRevealed || slide.type === 'poll') && aggregate?.responseCount > 0
+          (isRevealed || (slide.type === 'poll' && !state.hideResults)) && !aggregate?.hidden && aggregate?.responseCount > 0
             ? el('span', { class: 'hint tabular', style: { margin: 0 } }, `${pct}%`)
             : null
         );
@@ -424,9 +456,6 @@ function buildSlideInteraction(slide) {
     const extras = [];
     if (lockedByAnswer && isOpen) {
       extras.push(el('p', { class: 'pill pill--petrol' }, '✓ Deine Antwort ist eingeloggt – gleich wird aufgelöst!'));
-    }
-    if (!isOpen && !isRevealed) {
-      extras.push(el('p', { class: 'pill pill--ochre' }, '⏳ Abstimmung gesperrt – gleich folgt die Auflösung!'));
     }
     if (isRevealed && slide.type === 'quiz') {
       const won = selectedIdx !== null && selectedIdx === aggregate?.correctIndex;
@@ -725,11 +754,12 @@ function buildSlideInteraction(slide) {
     required: true,
     minlength: 3,
     maxlength: 280,
+    disabled: !isOpen,
     placeholder: slide.placeholder || 'Deine Frage oder Idee …',
     'aria-describedby': 'qa-inline-hint',
     'data-error': 'qa-inline-error'
   });
-  const inlineAnon = el('input', { type: 'checkbox', checked: true });
+  const inlineAnon = el('input', { type: 'checkbox', checked: true, disabled: !isOpen });
   const inlineForm = el('form', { novalidate: true },
     el('div', { class: 'field' },
       el('label', { for: 'qa-inline-input' }, 'Frage oder Vorschlag einreichen'),
@@ -744,7 +774,7 @@ function buildSlideInteraction(slide) {
       inlineAnon,
       'Anonym absenden'
     ),
-    el('button', { type: 'submit', class: 'btn btn--primary btn--full' }, 'Auf Ideenwand posten')
+    el('button', { type: 'submit', class: 'btn btn--primary btn--full', disabled: !isOpen }, 'Auf Ideenwand posten')
   );
   inlineForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -789,6 +819,7 @@ function renderMain() {
   }
 
   if (!state.myPlayer) {
+    lastHadAnswer = false;
     const joinKey = `join|${state.quizId}|${state.joinLocked}|${state.joinCode}`;
     if (lastRenderKey !== joinKey) {
       lastRenderKey = joinKey;
@@ -799,17 +830,23 @@ function renderMain() {
 
   const slideId = state.slide?.id || 'none';
   const myAnsKey = JSON.stringify(state.myAnswer || null);
-  const renderKey = `${state.quizId}|${state.quizLocked}|${state.mode}|${slideId}|${state.slidePhase}|${myAnsKey}|${state.mode === 'leaderboard' || state.mode === 'podium' ? JSON.stringify(state.topLeaderboard) : ''}`;
+  const pollCountsKey = (state.slide?.type === 'poll' && (!state.hideResults || state.slidePhase === 'revealed'))
+    ? JSON.stringify(state.aggregate?.counts || null)
+    : '';
+  const renderKey = `${state.quizId}|${state.quizLocked}|${state.hideResults}|${state.mode}|${slideId}|${state.slidePhase}|${myAnsKey}|${pollCountsKey}|${state.mode === 'leaderboard' || state.mode === 'podium' ? JSON.stringify(state.topLeaderboard) : ''}`;
 
   updateTimerUi();
 
   if (renderKey === lastRenderKey) return;
-  if (!lastRenderKey.includes(`${state.quizId}|`) || !lastRenderKey.includes(`|${slideId}|`)) {
+  const slideChanged = !lastRenderKey.includes(`${state.quizId}|`) || !lastRenderKey.includes(`|${slideId}|`);
+  const answerCleared = lastHadAnswer && !state.myAnswer;
+  if (slideChanged || answerCleared) {
     localRankingOrder = [];
     localEstimateValue = null;
     localMultiChoices = [];
     localScaleRatings = [];
   }
+  lastHadAnswer = Boolean(state.myAnswer);
   lastRenderKey = renderKey;
 
   if (state.mode === 'lobby') {
@@ -882,7 +919,11 @@ function renderMain() {
       slide.subtitle ? el('p', { class: 'slide-subtitle' }, slide.subtitle) : null,
       state.quizLocked
         ? el('p', { class: 'pill pill--ochre', style: { marginTop: '0.75rem' } }, '🔒 Quiz ist aktuell von der Moderation pausiert.')
-        : null,
+        : (state.slidePhase === 'locked'
+            ? el('p', { class: 'pill pill--ochre', style: { marginTop: '0.75rem' } }, '⏳ Abstimmung gesperrt – gleich folgt die Auflösung!')
+            : (state.slidePhase === 'revealed' && slide.type !== 'quiz' && slide.type !== 'estimate'
+                ? el('p', { class: 'pill pill--petrol', style: { marginTop: '0.75rem' } }, '✅ Folie aufgelöst – Ergebnisse sind jetzt auf dem Beamer sichtbar.')
+                : null)),
       el('div', { style: { marginTop: '1.1rem' } }, buildSlideInteraction(slide))
     )
   );

@@ -170,12 +170,16 @@ function renderSlideStage(slide) {
         )
   );
 
-  if (state.hideResults && !isRevealed && slide.type !== 'qa') {
+  const resultsHidden = Boolean((state.hideResults || agg.hidden) && !isRevealed);
+  if (resultsHidden && slide.type !== 'poll' && slide.type !== 'quiz') {
+    const submittedCount = slide.type === 'qa'
+      ? (state.qaItems?.length ?? agg.responseCount ?? 0)
+      : (agg.responseCount || 0);
     return el('section', { style: { display: 'flex', flexDirection: 'column', gap: '1.4rem' } },
       head,
       el('div', { class: 'card', style: { padding: '3rem 2rem', textAlign: 'center' } },
-        el('p', { class: 'stage-title', style: { fontSize: '2rem', margin: 0 } }, '🙈 Ergebnisse verborgen'),
-        el('p', { class: 'stage-subtitle' }, `Stimme jetzt auf deinem Handy ab! Bisher eingegangen: ${agg.responseCount || 0}`)
+        el('p', { class: 'stage-title', style: { fontSize: '2rem', margin: 0 } }, '🙈 Ergebnisse bis zur Auflösung verborgen'),
+        el('p', { class: 'stage-subtitle' }, `Stimmt jetzt auf eurem Handy ab! Bisher eingegangen: ${submittedCount}`)
       )
     );
   }
@@ -183,9 +187,14 @@ function renderSlideStage(slide) {
   let body;
 
   if (slide.type === 'poll' || slide.type === 'quiz') {
-    const showBars = slide.type === 'poll' || isRevealed;
+    const showBars = !resultsHidden && (slide.type === 'poll' || isRevealed);
     const total = Math.max(1, agg.responseCount || 0);
     body = el('div', { class: 'bar-list' },
+      resultsHidden
+        ? el('div', { class: 'pill pill--ochre', style: { alignSelf: 'flex-start' } },
+            `🙈 Ergebnisse bis zur Auflösung verborgen · Bisher eingegangen: ${agg.responseCount || 0}`
+          )
+        : null,
       ...slide.options.map((opt, idx) => {
         const count = agg.counts?.[idx] ?? 0;
         const pct = Math.round((count / total) * 100);

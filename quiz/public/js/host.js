@@ -56,7 +56,7 @@ function connectHost(pin) {
   });
 
   socket.on('quiz:reaction', ({ emoji }) => {
-    if (!state?.reactionsEnabled || !emoji) return;
+    if (!state?.reactionsEnabled || state.quizLocked || !emoji) return;
     spawnFloatingReaction(emoji);
   });
 }
@@ -254,7 +254,7 @@ function buildLiveTab() {
           el('span', { class: 'control-group__label' }, '2. Aktuelle Folie & Abstimmung'),
           el('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' } },
             el('span', { class: 'pill pill--crimson' },
-              `Folie ${state.currentSlideIndex + 1}/${state.slides.length}: ${SLIDE_TYPE_LABELS[slide.type]} · Status: ${state.slidePhase}`
+              `Folie ${state.currentSlideIndex + 1}/${state.slides.length}: ${SLIDE_TYPE_LABELS[slide.type]} · Status: ${state.slidePhase === 'open' ? 'Offen' : (state.slidePhase === 'locked' ? 'Gesperrt' : 'Aufgelöst')}`
             ),
             el('span', { class: 'pill tabular' }, `${respCount} / ${activeCount} Antworten (${respPct}%)`)
           ),
@@ -282,17 +282,17 @@ function buildLiveTab() {
             }, 'Weiter ▶'),
             el('button', {
               type: 'button',
-              class: 'btn btn--sm',
+              class: `btn btn--sm ${state.slidePhase === 'locked' ? 'btn--primary' : ''}`,
               onClick: () => emitHost('host:setPhase', { phase: 'locked' })
             }, 'Sperren'),
             el('button', {
               type: 'button',
-              class: 'btn btn--sm btn--petrol',
+              class: `btn btn--sm ${state.slidePhase === 'revealed' ? 'btn--petrol' : ''}`,
               onClick: () => emitHost('host:setPhase', { phase: 'revealed' })
             }, 'Auflösen & Punkte'),
             el('button', {
               type: 'button',
-              class: 'btn btn--sm',
+              class: `btn btn--sm ${state.slidePhase === 'open' ? 'btn--primary' : ''}`,
               onClick: () => emitHost('host:setPhase', { phase: 'open' })
             }, 'Neu öffnen'),
             (slide.type === 'quiz' || slide.type === 'estimate')
