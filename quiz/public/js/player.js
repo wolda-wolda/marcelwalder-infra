@@ -1,6 +1,8 @@
 import {
   el,
   formatRemaining,
+  formatJoinCode,
+  spawnFloatingReaction,
   SLIDE_TYPE_LABELS,
   TILE_COLORS,
   showToast,
@@ -92,6 +94,18 @@ socket.on('state:player', (nextState) => {
   if (inlineQaList) renderQaListInto(inlineQaList);
 });
 
+socket.on('quiz:reaction', ({ emoji }) => {
+  if (!state?.reactionsEnabled || state.quizLocked) return;
+  spawnFloatingReaction(emoji);
+});
+
+socket.on('player:resetSession', ({ reason } = {}) => {
+  localStorage.removeItem(LS_NAME);
+  localStorage.removeItem(LS_ID);
+  lastRenderKey = '';
+  showToast(reason || 'Deine Sitzung wurde zurückgesetzt.', 'info');
+});
+
 qaModalForm.addEventListener('submit', (e) => {
   e.preventDefault();
   if (!qaModalForm.reportValidity()) return;
@@ -132,7 +146,7 @@ function renderHeaderAndDock() {
   openBtn.hidden = !qaAllowed;
 
   reactionBarEl.replaceChildren();
-  if (state.reactionsEnabled) {
+  if (state.reactionsEnabled && !state.quizLocked) {
     for (const emoji of REACTIONS) {
       reactionBarEl.append(
         el('button', {
@@ -145,7 +159,7 @@ function renderHeaderAndDock() {
     }
   }
 
-  dockEl.hidden = !qaAllowed && !state.reactionsEnabled;
+  dockEl.hidden = !qaAllowed && (!state.reactionsEnabled || state.quizLocked);
 }
 
 function renderJoinForm() {
@@ -218,14 +232,50 @@ function renderJoinForm() {
     });
   });
 
+  const codeInput = el('input', {
+    id: 'room-code-input',
+    type: 'text',
+    inputmode: 'numeric',
+    class: 'input',
+    maxlength: 12,
+    placeholder: 'z. B. 482 910'
+  });
+
+  const codeForm = el('form', {
+    style: { display: 'flex', gap: '0.5rem', alignItems: 'center', marginTop: '0.5rem' },
+    onSubmit: async (e) => {
+      e.preventDefault();
+      const raw = codeInput.value.replace(/\s+/g, '');
+      if (!raw) return;
+      const res = await fetch(`/api/room/${encodeURIComponent(raw)}`);
+      const data = await res.json();
+      if (!res.ok || !data?.ok) {
+        showToast(data?.error || 'Kein Quiz mit diesem Code gefunden.', 'error');
+        return;
+      }
+      window.location.href = data.isLive ? '/' : `/?q=${encodeURIComponent(data.slug)}`;
+    }
+  },
+    codeInput,
+    el('button', { type: 'submit', class: 'btn btn--petrol' }, 'Beitreten')
+  );
+
   mainEl.replaceChildren(
     el('section', { class: 'card' },
-      el('span', { class: 'pill pill--petrol' }, state.quizTitle || 'sh.asus Quiz'),
+      el('div', { style: { display: 'flex', gap: '0.45rem', flexWrap: 'wrap' } },
+        el('span', { class: 'pill pill--petrol' }, state.quizTitle || 'sh.asus Quiz'),
+        state.joinCode ? el('span', { class: 'pill tabular' }, `Raum-Code: ${formatJoinCode(state.joinCode)}`) : null
+      ),
       el('h1', { class: 'slide-title', style: { marginTop: '0.65rem' } }, 'Willkommen zum Live-Quiz & Feedback!'),
       el('p', { class: 'slide-subtitle', style: { marginBottom: '1.15rem' } },
         'Teste dein Wissen, stimme live ab und teile deine Ideen direkt mit dem Team.'
       ),
       form
+    ),
+    el('section', { class: 'card' },
+      el('strong', { style: { fontSize: '0.95rem' } }, 'Anderes Quiz mit Raum-Code betreten'),
+      el('span', { class: 'hint' }, 'Gib einen 6-stelligen Raum-Code vom Beamer ein.'),
+      codeForm
     )
   );
   initFormValidation(form);
@@ -277,8 +327,8 @@ function renderQaListInto(container) {
 }
 
 function buildSlideInteraction(slide) {
-  const { slidePhase, myAnswer, aggregate } = state;
-  const isOpen = slidePhase === 'open';
+  const { slidePhase, myAnswer, aggregate, quizLocked } = state;
+  const isOpen = slidePhase === 'open' && !quizLocked;
   const isRevealed = slidePhase === 'revealed';
 
   if (slide.type === 'poll' && slide.allowMultiple) {
@@ -739,7 +789,7 @@ function renderMain() {
   }
 
   if (!state.myPlayer) {
-    const joinKey = `join|${state.quizId}|${state.joinLocked}`;
+    const joinKey = `join|${state.quizId}|${state.joinLocked}|${state.joinCode}`;
     if (lastRenderKey !== joinKey) {
       lastRenderKey = joinKey;
       renderJoinForm();
@@ -749,7 +799,7 @@ function renderMain() {
 
   const slideId = state.slide?.id || 'none';
   const myAnsKey = JSON.stringify(state.myAnswer || null);
-  const renderKey = `${state.quizId}|${state.mode}|${slideId}|${state.slidePhase}|${myAnsKey}|${state.mode === 'leaderboard' || state.mode === 'podium' ? JSON.stringify(state.topLeaderboard) : ''}`;
+  const renderKey = `${state.quizId}|${state.quizLocked}|${state.mode}|${slideId}|${state.slidePhase}|${myAnsKey}|${state.mode === 'leaderboard' || state.mode === 'podium' ? JSON.stringify(state.topLeaderboard) : ''}`;
 
   updateTimerUi();
 
@@ -765,10 +815,15 @@ function renderMain() {
   if (state.mode === 'lobby') {
     mainEl.replaceChildren(
       el('section', { class: 'card' },
-        el('span', { class: 'pill pill--petrol' }, 'Warteraum'),
+        el('div', { style: { display: 'flex', gap: '0.45rem', flexWrap: 'wrap' } },
+          el('span', { class: 'pill pill--petrol' }, 'Warteraum'),
+          state.joinCode ? el('span', { class: 'pill tabular' }, `Raum-Code: ${formatJoinCode(state.joinCode)}`) : null
+        ),
         el('h1', { class: 'slide-title', style: { marginTop: '0.65rem' } }, `Hallo ${state.myPlayer.name}!`),
         el('p', { class: 'slide-subtitle' },
-          'Du bist dabei. Gleich startet die Moderation auf dem Beamer.'
+          state.quizLocked
+            ? '🔒 Das Quiz ist aktuell von der Moderation pausiert.'
+            : 'Du bist dabei. Gleich startet die Moderation auf dem Beamer.'
         ),
         el('p', { class: 'hint', style: { marginTop: '1rem' } },
           `Aktuell im Raum: ${state.playerCount} Teilnehmende.`
@@ -825,6 +880,9 @@ function renderMain() {
         : null,
       el('h1', { class: 'slide-title', style: { marginTop: '0.65rem' } }, slide.title),
       slide.subtitle ? el('p', { class: 'slide-subtitle' }, slide.subtitle) : null,
+      state.quizLocked
+        ? el('p', { class: 'pill pill--ochre', style: { marginTop: '0.75rem' } }, '🔒 Quiz ist aktuell von der Moderation pausiert.')
+        : null,
       el('div', { style: { marginTop: '1.1rem' } }, buildSlideInteraction(slide))
     )
   );

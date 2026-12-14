@@ -359,9 +359,43 @@ dialog p {
   }
 }
 
+/* Shared Live Floating Reactions (Player, Beamer, Host) */
+.reaction-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 9500;
+}
+
+.reaction-float {
+  position: absolute;
+  bottom: 4.75rem;
+  font-size: 2.35rem;
+  line-height: 1;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.16));
+  animation: reactionPopFade 2.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes reactionPopFade {
+  0% { transform: translateY(10px) scale(0.5); opacity: 0; }
+  16% { transform: translateY(-28px) scale(1.22); opacity: 1; }
+  72% { transform: translateY(-230px) scale(1); opacity: 0.95; }
+  100% { transform: translateY(-330px) scale(0.9); opacity: 0; }
+}
+
+@keyframes reactionFadeOnly {
+  0% { opacity: 0; transform: scale(0.85); }
+  20% { opacity: 1; transform: scale(1.08); }
+  80% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.95); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .toast[popover], .btn, .timer-fill, .reaction-float {
+  .toast[popover], .btn, .timer-fill {
     transition: none;
-    animation: none;
+  }
+  .reaction-float {
+    animation: reactionFadeOnly 1.8s ease forwards;
   }
 }

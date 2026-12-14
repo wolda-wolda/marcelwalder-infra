@@ -197,6 +197,12 @@ export class QuizStore {
         this.recomputeScores(quiz, false);
         this.armSlideTimer(quiz);
       }
+      for (const quiz of this.quizzes.values()) {
+        if (!quiz.joinCode) {
+          quiz.joinCode = this.generateUniqueJoinCode();
+          this.saveQuizMeta(quiz);
+        }
+      }
       if (!this.getLiveQuiz()) {
         const first = [...this.quizzes.values()][0];
         if (first) this.setLiveQuiz(first.id);
@@ -225,6 +231,7 @@ export class QuizStore {
     const quiz = {
       id: 'quiz-sh-asus-vv',
       slug: 'sh-asus-vv',
+      joinCode: this.generateUniqueJoinCode(),
       title: 'sh.asus Vollversammlung',
       isLive: true,
       mode: VALID_MODES.has(legacy?.mode) ? legacy.mode : 'lobby',
@@ -237,6 +244,7 @@ export class QuizStore {
       hideResults: false,
       reactionsEnabled: true,
       joinLocked: false,
+      quizLocked: false,
       revealedSlideIds: Array.isArray(legacy?.revealedSlideIds) ? legacy.revealedSlideIds : [],
       slides,
       players: {},
@@ -334,6 +342,7 @@ export class QuizStore {
     return {
       id: row.id,
       slug: row.slug,
+      joinCode: row.join_code || null,
       title: row.title,
       isLive: Boolean(row.is_live),
       mode: VALID_MODES.has(row.mode) ? row.mode : 'lobby',
@@ -346,6 +355,7 @@ export class QuizStore {
       hideResults: Boolean(row.hide_results),
       reactionsEnabled: Boolean(row.reactions_enabled),
       joinLocked: Boolean(row.join_locked),
+      quizLocked: Boolean(row.quiz_locked),
       revealedSlideIds,
       slides,
       players,
@@ -361,6 +371,7 @@ export class QuizStore {
     this.db.stmt.upsertQuiz.run(
       quiz.id,
       quiz.slug,
+      quiz.joinCode,
       quiz.title,
       quiz.isLive ? 1 : 0,
       quiz.mode,
@@ -373,6 +384,7 @@ export class QuizStore {
       quiz.hideResults ? 1 : 0,
       quiz.reactionsEnabled ? 1 : 0,
       quiz.joinLocked ? 1 : 0,
+      quiz.quizLocked ? 1 : 0,
       JSON.stringify(quiz.revealedSlideIds),
       JSON.stringify(quiz.slides),
       quiz.createdAt,
@@ -450,10 +462,37 @@ export class QuizStore {
   resolveQuizBySlug(slug) {
     if (!slug) return this.getLiveQuiz();
     const clean = String(slug).trim().toLowerCase();
+    const digits = clean.replace(/\s+/g, '');
     for (const q of this.quizzes.values()) {
-      if (q.slug === clean || q.id === slug) return q;
+      if (q.slug === clean || q.id === slug || (q.joinCode && q.joinCode === digits)) return q;
     }
     return this.getLiveQuiz();
+  }
+
+  resolveQuizByCodeOrSlug(input) {
+    const clean = String(input || '').trim().toLowerCase();
+    const digits = clean.replace(/\s+/g, '');
+    if (!clean) return null;
+    for (const q of this.quizzes.values()) {
+      if ((q.joinCode && q.joinCode === digits) || q.slug === clean || q.id === input) return q;
+    }
+    return null;
+  }
+
+  generateUniqueJoinCode() {
+    const used = new Set([...this.quizzes.values()].map((q) => q.joinCode).filter(Boolean));
+    for (let i = 0; i < 100; i += 1) {
+      const code = String(crypto.randomInt(100000, 1000000));
+      if (!used.has(code)) return code;
+    }
+    return String(crypto.randomInt(100000, 1000000));
+  }
+
+  regenerateJoinCode(quizId) {
+    const quiz = this.requireQuiz(quizId);
+    quiz.joinCode = this.generateUniqueJoinCode();
+    this.saveQuizMeta(quiz);
+    return quiz;
   }
 
   requireQuiz(quizId) {
@@ -468,8 +507,11 @@ export class QuizStore {
       .map((q) => ({
         id: q.id,
         slug: q.slug,
+        joinCode: q.joinCode,
         title: q.title,
         isLive: q.isLive,
+        quizLocked: q.quizLocked,
+        joinLocked: q.joinLocked,
         mode: q.mode,
         slideCount: q.slides.length,
         playerCount: Object.keys(q.players).length,
@@ -493,6 +535,7 @@ export class QuizStore {
     const now = Date.now();
     const id = `quiz-${crypto.randomUUID().slice(0, 8)}`;
     const slug = this.makeUniqueSlug(cleanTitle);
+    const joinCode = this.generateUniqueJoinCode();
     const chosenSlides = Array.isArray(slides) && slides.length
       ? slides.map((s, i) => validateSlide(s, i))
       : (template === 'sh-asus' ? createDefaultSlides() : createBlankSlides());
@@ -500,6 +543,7 @@ export class QuizStore {
     const quiz = {
       id,
       slug,
+      joinCode,
       title: cleanTitle,
       isLive: false,
       mode: 'lobby',
@@ -512,6 +556,7 @@ export class QuizStore {
       hideResults: false,
       reactionsEnabled: true,
       joinLocked: false,
+      quizLocked: false,
       revealedSlideIds: [],
       slides: chosenSlides,
       players: {},
@@ -711,6 +756,7 @@ export class QuizStore {
 
   submitAnswer(quizId, playerId, payload) {
     const quiz = this.requireQuiz(quizId);
+    if (quiz.quizLocked) throw new Error('Dieses Quiz ist aktuell von der Moderation gesperrt.');
     const player = quiz.players[playerId];
     if (!player) throw new Error('Bitte melde dich zuerst mit deinem Namen an.');
     if (quiz.mode !== 'slide') throw new Error('Aktuell ist keine Frage geöffnet.');
@@ -826,6 +872,7 @@ export class QuizStore {
 
   submitQa(quizId, playerId, { text, anonymous }) {
     const quiz = this.requireQuiz(quizId);
+    if (quiz.quizLocked) throw new Error('Dieses Quiz ist aktuell von der Moderation gesperrt.');
     const slide = this.getCurrentSlide(quiz);
     const qaOpen = quiz.allowAnytimeQa || (quiz.mode === 'slide' && slide?.type === 'qa');
     if (!qaOpen) {
@@ -868,6 +915,7 @@ export class QuizStore {
 
   toggleQaUpvote(quizId, playerId, qaId) {
     const quiz = this.requireQuiz(quizId);
+    if (quiz.quizLocked) throw new Error('Dieses Quiz ist aktuell von der Moderation gesperrt.');
     if (!playerId) throw new Error('Bitte melde dich zuerst an.');
     const item = quiz.qaItems.find((q) => q.id === qaId && !q.hidden);
     if (!item) throw new Error('Beitrag nicht gefunden.');
@@ -1005,10 +1053,49 @@ export class QuizStore {
 
   toggleOption(quizId, option, value) {
     const quiz = this.requireQuiz(quizId);
-    const allowed = new Set(['allowAnytimeQa', 'showQrOverlay', 'hideResults', 'reactionsEnabled', 'joinLocked']);
+    const allowed = new Set(['allowAnytimeQa', 'showQrOverlay', 'hideResults', 'reactionsEnabled', 'joinLocked', 'quizLocked']);
     if (!allowed.has(option)) throw new Error('Unbekannte Option.');
     quiz[option] = typeof value === 'boolean' ? value : !quiz[option];
+    if (option === 'quizLocked' && quiz.quizLocked) {
+      quiz.slideEndsAt = null;
+      this.armSlideTimer(quiz);
+    }
     this.saveQuizMeta(quiz);
+  }
+
+  startQuiz(quizId) {
+    const quiz = this.requireQuiz(quizId);
+    quiz.quizLocked = false;
+    quiz.currentSlideIndex = 0;
+    quiz.mode = 'slide';
+    const slide = this.getCurrentSlide(quiz);
+    if (slide) {
+      quiz.slidePhase = 'open';
+      quiz.revealedSlideIds = quiz.revealedSlideIds.filter((id) => id !== slide.id);
+      this.startTimerForSlide(quiz, slide);
+    }
+    this.saveQuizMeta(quiz);
+  }
+
+  restartQuiz(quizId, { keepPlayers = true, clearQa = false } = {}) {
+    const quiz = this.requireQuiz(quizId);
+    quiz.quizLocked = false;
+    this.resetResponses(quiz.id, {
+      includePlayers: !keepPlayers,
+      includeQa: Boolean(clearQa)
+    });
+  }
+
+  clearAllPlayers(quizId) {
+    const quiz = this.requireQuiz(quizId);
+    quiz.players = {};
+    quiz.responses = {};
+    quiz.revealedSlideIds = [];
+    this.db.transaction(() => {
+      this.db.stmt.deleteResponsesByQuiz.run(quiz.id);
+      this.db.stmt.deletePlayersByQuiz.run(quiz.id);
+      this.saveQuizMeta(quiz);
+    });
   }
 
   toggleAnytimeQa(quizId, enabled) {
@@ -1287,6 +1374,7 @@ export class QuizStore {
     return {
       quizId: quiz.id,
       quizSlug: quiz.slug,
+      joinCode: quiz.joinCode,
       quizTitle: quiz.title,
       serverTime: Date.now(),
       mode: quiz.mode,
@@ -1298,6 +1386,7 @@ export class QuizStore {
       allowAnytimeQa: quiz.allowAnytimeQa,
       reactionsEnabled: quiz.reactionsEnabled,
       joinLocked: quiz.joinLocked,
+      quizLocked: quiz.quizLocked,
       playerCount: Object.keys(quiz.players).length,
       connectedCount: Object.values(quiz.players).filter((p) => p.connected).length,
       slideId: slide?.id || null,
@@ -1317,6 +1406,7 @@ export class QuizStore {
     return {
       quizId: ctx.quizId,
       quizSlug: ctx.quizSlug,
+      joinCode: ctx.joinCode,
       quizTitle: ctx.quizTitle,
       serverTime: ctx.serverTime,
       mode: ctx.mode,
@@ -1328,6 +1418,7 @@ export class QuizStore {
       allowAnytimeQa: ctx.allowAnytimeQa,
       reactionsEnabled: ctx.reactionsEnabled,
       joinLocked: ctx.joinLocked,
+      quizLocked: ctx.quizLocked,
       playerCount: ctx.playerCount,
       connectedCount: ctx.connectedCount,
       slide: ctx.slide,
@@ -1359,6 +1450,7 @@ export class QuizStore {
     return {
       quizId: quiz.id,
       quizSlug: quiz.slug,
+      joinCode: quiz.joinCode,
       quizTitle: quiz.title,
       isLive: quiz.isLive,
       serverTime: Date.now(),
@@ -1372,6 +1464,8 @@ export class QuizStore {
       showQrOverlay: quiz.showQrOverlay,
       hideResults: quiz.hideResults,
       reactionsEnabled: quiz.reactionsEnabled,
+      joinLocked: quiz.joinLocked,
+      quizLocked: quiz.quizLocked,
       playerCount: Object.keys(quiz.players).length,
       connectedCount: Object.values(quiz.players).filter((p) => p.connected).length,
       playersList,
@@ -1389,6 +1483,7 @@ export class QuizStore {
     return {
       quizId: quiz.id,
       quizSlug: quiz.slug,
+      joinCode: quiz.joinCode,
       quizTitle: quiz.title,
       isLive: quiz.isLive,
       quizzes: this.listQuizzes(),
@@ -1403,6 +1498,7 @@ export class QuizStore {
       hideResults: quiz.hideResults,
       reactionsEnabled: quiz.reactionsEnabled,
       joinLocked: quiz.joinLocked,
+      quizLocked: quiz.quizLocked,
       revealedSlideIds: quiz.revealedSlideIds,
       playerCount: Object.keys(quiz.players).length,
       connectedCount: Object.values(quiz.players).filter((p) => p.connected).length,

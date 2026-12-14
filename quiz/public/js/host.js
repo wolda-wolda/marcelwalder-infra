@@ -1,5 +1,7 @@
 import {
   el,
+  formatJoinCode,
+  spawnFloatingReaction,
   SLIDE_TYPE_LABELS,
   showToast,
   confirmDialog,
@@ -51,6 +53,11 @@ function connectHost(pin) {
       editorDirty = false;
     }
     renderHostApp();
+  });
+
+  socket.on('quiz:reaction', ({ emoji }) => {
+    if (!state?.reactionsEnabled || !emoji) return;
+    spawnFloatingReaction(emoji);
   });
 }
 
@@ -192,8 +199,33 @@ function buildLiveTab() {
     ),
 
     el('div', { class: 'control-group' },
-      el('span', { class: 'control-group__label' }, '1. Beamer-Modus'),
+      el('span', { class: 'control-group__label' }, '1. Quiz-Ablauf & Beamer-Modus'),
       el('div', { class: 'control-bar' },
+        el('button', {
+          type: 'button',
+          class: 'btn btn--sm btn--petrol',
+          onClick: () => emitHost('host:startQuiz', {}, 'Quiz ab Folie 1 gestartet!')
+        }, '▶ Quiz starten (Folie 1)'),
+        el('button', {
+          type: 'button',
+          class: `btn btn--sm ${state.quizLocked ? 'btn--danger' : ''}`,
+          onClick: () => emitHost('host:toggleOption', { option: 'quizLocked', value: !state.quizLocked }, state.quizLocked ? 'Quiz entsperrt.' : 'Quiz gesperrt.')
+        }, state.quizLocked ? '🔓 Quiz entsperren' : '🔒 Quiz sperren'),
+        el('button', {
+          type: 'button',
+          class: 'btn btn--sm',
+          onClick: async () => {
+            const ok = await confirmDialog({
+              title: 'Quiz neu starten?',
+              body: 'Alle Antworten und Punkte werden zurückgesetzt und das Quiz kehrt in die Lobby zurück – alle angemeldeten Teilnehmenden bleiben im Raum.',
+              confirmLabel: 'Neu starten',
+              danger: true
+            });
+            if (ok) emitHost('host:restartQuiz', { keepPlayers: true, clearQa: false }, 'Quiz neu gestartet (Teilnehmende behalten).');
+          }
+        }, '↺ Quiz neu starten')
+      ),
+      el('div', { class: 'control-bar', style: { marginTop: '0.5rem' } },
         el('button', {
           type: 'button',
           class: `btn btn--sm ${state.mode === 'lobby' ? 'btn--primary' : ''}`,
@@ -295,7 +327,8 @@ function buildLiveTab() {
           { key: 'hideResults', label: 'Ergebnisse bis zur Auflösung verbergen' },
           { key: 'reactionsEnabled', label: 'Live-Emoji-Reaktionen erlauben' },
           { key: 'allowAnytimeQa', label: 'Q&A jederzeit offen halten' },
-          { key: 'joinLocked', label: 'Neuen Beitritt pausieren / sperren' }
+          { key: 'joinLocked', label: 'Neue Registrierungen sperren' },
+          { key: 'quizLocked', label: 'Quiz sperren / pausieren' }
         ].map((opt) =>
           el('label', { class: 'option-toggle' },
             el('input', {
@@ -357,7 +390,24 @@ function buildLiveTab() {
   );
 
   const rosterCard = el('div', { class: 'card', style: { marginTop: '1rem' } },
-    el('h2', { style: { margin: '0 0 0.75rem', fontSize: '1.1rem' } }, `Teilnehmende (${state.leaderboard.length})`),
+    el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' } },
+      el('h2', { style: { margin: 0, fontSize: '1.1rem' } }, `Teilnehmende (${state.leaderboard.length})`),
+      state.leaderboard.length
+        ? el('button', {
+            type: 'button',
+            class: 'btn btn--sm btn--danger',
+            onClick: async () => {
+              const ok = await confirmDialog({
+                title: 'Alle Teilnehmenden entfernen?',
+                body: 'Alle angemeldeten Personen und ihre Antworten in diesem Quiz werden entfernt. Folien und Q&A bleiben erhalten.',
+                confirmLabel: 'Alle entfernen',
+                danger: true
+              });
+              if (ok) emitHost('host:clearAllPlayers', {}, 'Alle Teilnehmenden entfernt.');
+            }
+          }, 'Alle Teilnehmenden entfernen')
+        : null
+    ),
     state.leaderboard.length
       ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.45rem', maxHeight: '300px', overflowY: 'auto' } },
           ...state.leaderboard.map((p) =>
@@ -438,6 +488,7 @@ function buildQuizzesTab() {
       el('div', {},
         el('div', { style: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.4rem' } },
           q.isLive ? el('span', { class: 'pill pill--crimson' }, 'LIVE auf /') : el('span', { class: 'pill' }, `Raum ?q=${q.slug}`),
+          q.joinCode ? el('span', { class: 'pill pill--ochre tabular' }, `Code: ${formatJoinCode(q.joinCode)}`) : null,
           isSelected ? el('span', { class: 'pill pill--petrol' }, 'Im Cockpit gewählt') : null
         ),
         el('h3', { style: { margin: '0 0 0.25rem' } }, q.title),
@@ -486,6 +537,19 @@ function buildQuizzesTab() {
             showToast(`Teilnahme-Link kopiert: ${joinUrl}`, 'info');
           }
         }, 'Link kopieren'),
+        el('button', {
+          type: 'button',
+          class: 'btn btn--sm',
+          onClick: async () => {
+            if (q.joinCode) await navigator.clipboard?.writeText(q.joinCode).catch(() => {});
+            showToast(`Raum-Code kopiert: ${formatJoinCode(q.joinCode)}`, 'info');
+          }
+        }, 'Code kopieren'),
+        el('button', {
+          type: 'button',
+          class: 'btn btn--sm',
+          onClick: () => emitHost('host:regenerateCode', { quizId: q.id }, 'Neuer Raum-Code generiert.')
+        }, 'Code erneuern'),
         el('a', { href: beamerUrl, target: '_blank', class: 'btn btn--sm' }, 'Beamer ↗'),
         quizzes.length > 1
           ? el('button', {
@@ -967,7 +1031,10 @@ function renderHostApp() {
       quizSelect,
       state.isLive
         ? el('span', { class: 'pill pill--crimson' }, 'LIVE auf Haupt-URL (/)')
-        : el('span', { class: 'pill pill--ochre' }, `Parallel-Raum: /?q=${state.quizSlug}`)
+        : el('span', { class: 'pill pill--ochre' }, `Parallel-Raum: /?q=${state.quizSlug}`),
+      state.joinCode
+        ? el('span', { class: 'pill tabular' }, `Code: ${formatJoinCode(state.joinCode)}`)
+        : null
     ),
     !state.isLive
       ? el('button', {

@@ -1,4 +1,4 @@
-import { el, formatRemaining, SLIDE_TYPE_LABELS, TILE_COLORS } from './ui.js';
+import { el, formatRemaining, formatJoinCode, spawnFloatingReaction, SLIDE_TYPE_LABELS, TILE_COLORS } from './ui.js';
 import { stageSound } from './sound.js';
 
 const params = new URLSearchParams(window.location.search);
@@ -9,7 +9,6 @@ const titleEl = document.getElementById('beamer-quiz-title');
 const playerPill = document.getElementById('beamer-player-pill');
 const urlPill = document.getElementById('beamer-url-pill');
 const qrCorner = document.getElementById('qr-corner');
-const reactionLayer = document.getElementById('reaction-layer');
 const soundBtn = document.getElementById('sound-toggle');
 const themeBtn = document.getElementById('theme-toggle');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
@@ -82,21 +81,17 @@ socket.on('state:beamer', (nextState) => {
 });
 
 socket.on('quiz:reaction', ({ emoji }) => {
-  if (!state?.reactionsEnabled || !emoji) return;
-  if (reactionLayer.childElementCount >= 25) return;
-  const left = 10 + Math.random() * 80;
-  const node = el('span', {
-    class: 'reaction-float',
-    style: { left: `${left.toFixed(1)}%` }
-  }, emoji);
-  reactionLayer.append(node);
-  setTimeout(() => node.remove(), 2500);
+  if (!state?.reactionsEnabled || state.quizLocked || !emoji) return;
+  spawnFloatingReaction(emoji);
 });
 
 function renderTopbar() {
   if (!state) return;
   titleEl.textContent = state.quizTitle || 'sh.asus Quiz';
   playerPill.textContent = `${state.playerCount} Teilnehmende (${state.connectedCount} aktiv)`;
+  if (state.joinCode) {
+    urlPill.textContent = `${qrData.url.replace(/^https?:\/\//, '')} · Code: ${formatJoinCode(state.joinCode)}`;
+  }
 }
 
 function renderCornerQr() {
@@ -107,7 +102,8 @@ function renderCornerQr() {
   }
   qrCorner.replaceChildren(
     qrData.svgNode.cloneNode(true),
-    el('div', { class: 'qr-corner__url' }, qrData.url.replace(/^https?:\/\//, ''))
+    el('div', { class: 'qr-corner__url' }, qrData.url.replace(/^https?:\/\//, '')),
+    state.joinCode ? el('div', { class: 'qr-corner__url', style: { color: '#141414', fontSize: '0.82rem' } }, `Code: ${formatJoinCode(state.joinCode)}`) : null
   );
   qrCorner.hidden = false;
   document.body.classList.add('has-qr-corner');
@@ -129,7 +125,12 @@ function renderLobby() {
     el('div', { class: 'qr-card' },
       el('p', { style: { margin: '0 0 0.75rem', fontWeight: 700, fontSize: '1.1rem' } }, 'Handy zücken & mitspielen'),
       qrWrap,
-      el('div', { class: 'qr-url' }, qrData.url)
+      el('div', { class: 'qr-url' }, qrData.url),
+      state.joinCode
+        ? el('div', { style: { marginTop: '0.6rem', fontSize: '1.35rem', fontWeight: 800, letterSpacing: '0.06em' }, class: 'tabular' },
+            `Code: ${formatJoinCode(state.joinCode)}`
+          )
+        : null
     ),
     el('div', {},
       el('span', { class: 'pill pill--crimson' }, 'Lobby geöffnet'),
@@ -162,8 +163,10 @@ function renderSlideStage(slide) {
           el('div', { id: 'beamer-timer-num', class: 'stage-timer__num tabular' }, String(rem)),
           el('div', { class: 'hint', style: { margin: 0 } }, 'Sekunden')
         )
-      : el('span', { class: 'pill pill--crimson' },
-          state.slidePhase === 'open' ? 'Abstimmung läuft' : (state.slidePhase === 'locked' ? 'Gesperrt' : 'Aufgelöst')
+      : el('span', { class: `pill ${state.quizLocked ? 'pill--ochre' : 'pill--crimson'}` },
+          state.quizLocked
+            ? '🔒 Quiz pausiert'
+            : (state.slidePhase === 'open' ? 'Abstimmung läuft' : (state.slidePhase === 'locked' ? 'Gesperrt' : 'Aufgelöst'))
         )
   );
 

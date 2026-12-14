@@ -265,10 +265,25 @@ export async function createAppServer({
         margin: 1,
         color: { dark: '#141414', light: '#0000' }
       });
-      res.json({ url, svg, quizSlug: quiz?.slug || null, quizTitle: quiz?.title || '' });
+      res.json({ url, svg, quizSlug: quiz?.slug || null, quizTitle: quiz?.title || '', joinCode: quiz?.joinCode || null });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
+  });
+
+  app.get('/api/room/:code', (req, res) => {
+    const quiz = store.resolveQuizByCodeOrSlug(req.params.code);
+    if (!quiz) {
+      return res.status(404).json({ ok: false, error: 'Kein Quiz mit diesem Code gefunden.' });
+    }
+    return res.json({
+      ok: true,
+      quizId: quiz.id,
+      slug: quiz.slug,
+      title: quiz.title,
+      joinCode: quiz.joinCode,
+      isLive: quiz.isLive
+    });
   });
 
   // Host Auth & REST Endpoints
@@ -404,17 +419,22 @@ export async function createAppServer({
       const qId = socket.data.quizId;
       const quiz = store.getQuiz(qId);
       const emoji = String(payload?.emoji || '');
-      if (!quiz?.reactionsEnabled || !ALLOWED_REACTIONS.has(emoji)) {
+      if (!quiz?.reactionsEnabled || quiz.quizLocked || !ALLOWED_REACTIONS.has(emoji)) {
         if (typeof ack === 'function') ack({ ok: false });
         return;
       }
       const now = Date.now();
-      if (now - (socket.data.lastReactionAt || 0) < 1200) {
+      if (now - (socket.data.lastReactionAt || 0) < 500) {
         if (typeof ack === 'function') ack({ ok: false });
         return;
       }
       socket.data.lastReactionAt = now;
-      io.to(roomBeamer(qId)).emit('quiz:reaction', { emoji, at: now });
+      const senderName = socket.data.playerId ? quiz.players[socket.data.playerId]?.name : null;
+      io.to(roomBeamer(qId)).to(roomPlayers(qId)).to(roomHost(qId)).emit('quiz:reaction', {
+        emoji,
+        at: now,
+        from: senderName || null
+      });
       if (typeof ack === 'function') ack({ ok: true });
     });
 
@@ -452,6 +472,17 @@ export async function createAppServer({
     };
 
     const resolveHostTargetQuizId = (payload) => payload?.quizId || socket.data.quizId;
+
+    const notifyPlayerSessionReset = (quizIdTarget, targetPlayerId, reason) => {
+      for (const s of io.of('/').sockets.values()) {
+        if (s.data.role === 'player' && s.data.quizId === quizIdTarget) {
+          if (!targetPlayerId || s.data.playerId === targetPlayerId) {
+            s.data.playerId = null;
+            s.emit('player:resetSession', { reason });
+          }
+        }
+      }
+    };
 
     socket.on('host:selectQuiz', (payload, ack) => {
       if (!ensureHost(ack)) return;
@@ -626,7 +657,69 @@ export async function createAppServer({
       try {
         const qId = resolveHostTargetQuizId(payload);
         store.kickPlayer(qId, payload?.playerId);
+        notifyPlayerSessionReset(qId, payload?.playerId, 'Du wurdest von der Moderation aus dem Quiz entfernt.');
         broadcastQuizImmediate(qId);
+        broadcastAllHostsQuizzes();
+        if (typeof ack === 'function') ack({ ok: true });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('host:clearAllPlayers', (payload, ack) => {
+      if (!ensureHost(ack)) return;
+      try {
+        const qId = resolveHostTargetQuizId(payload);
+        store.clearAllPlayers(qId);
+        notifyPlayerSessionReset(qId, null, 'Alle Teilnehmenden wurden von der Moderation zurückgesetzt.');
+        broadcastQuizImmediate(qId);
+        broadcastAllHostsQuizzes();
+        if (typeof ack === 'function') ack({ ok: true });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('host:startQuiz', (payload, ack) => {
+      if (!ensureHost(ack)) return;
+      try {
+        const qId = resolveHostTargetQuizId(payload);
+        store.startQuiz(qId);
+        broadcastQuizImmediate(qId);
+        broadcastAllHostsQuizzes();
+        if (typeof ack === 'function') ack({ ok: true });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('host:restartQuiz', (payload, ack) => {
+      if (!ensureHost(ack)) return;
+      try {
+        const qId = resolveHostTargetQuizId(payload);
+        const keepPlayers = payload?.keepPlayers !== false;
+        store.restartQuiz(qId, {
+          keepPlayers,
+          clearQa: Boolean(payload?.clearQa)
+        });
+        if (!keepPlayers) {
+          notifyPlayerSessionReset(qId, null, 'Das Quiz wurde komplett neu gestartet.');
+        }
+        broadcastQuizImmediate(qId);
+        broadcastAllHostsQuizzes();
+        if (typeof ack === 'function') ack({ ok: true });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('host:regenerateCode', (payload, ack) => {
+      if (!ensureHost(ack)) return;
+      try {
+        const qId = resolveHostTargetQuizId(payload);
+        store.regenerateJoinCode(qId);
+        broadcastQuizImmediate(qId);
+        broadcastAllHostsQuizzes();
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -663,10 +756,14 @@ export async function createAppServer({
       if (!ensureHost(ack)) return;
       try {
         const qId = resolveHostTargetQuizId(payload);
+        const includePlayers = Boolean(payload?.includePlayers);
         store.resetResponses(qId, {
-          includePlayers: Boolean(payload?.includePlayers),
+          includePlayers,
           includeQa: Boolean(payload?.includeQa)
         });
+        if (includePlayers) {
+          notifyPlayerSessionReset(qId, null, 'Die Session wurde von der Moderation zurückgesetzt.');
+        }
         broadcastQuizImmediate(qId);
         broadcastAllHostsQuizzes();
         if (typeof ack === 'function') ack({ ok: true });

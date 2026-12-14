@@ -24,6 +24,32 @@ export function formatRemaining(slideEndsAt, now = Date.now()) {
   return Math.max(0, Math.ceil((slideEndsAt - now) / 1000));
 }
 
+export function formatJoinCode(code) {
+  const digits = String(code || '').replace(/\s+/g, '');
+  if (digits.length === 6) return `${digits.slice(0, 3)} ${digits.slice(3)}`;
+  return digits || '–';
+}
+
+let reactionLayerEl = null;
+export function spawnFloatingReaction(emoji) {
+  if (!emoji) return;
+  if (!reactionLayerEl || !reactionLayerEl.isConnected) {
+    reactionLayerEl = document.getElementById('reaction-layer')
+      || el('div', { id: 'reaction-layer', class: 'reaction-layer', 'aria-hidden': 'true' });
+    if (!reactionLayerEl.isConnected) document.body.append(reactionLayerEl);
+  }
+  if (reactionLayerEl.childElementCount >= 30) {
+    reactionLayerEl.firstElementChild?.remove();
+  }
+  const left = 10 + Math.random() * 78;
+  const node = el('span', {
+    class: 'reaction-float',
+    style: { left: `${left.toFixed(1)}%` }
+  }, emoji);
+  reactionLayerEl.append(node);
+  setTimeout(() => node.remove(), 2300);
+}
+
 export const SLIDE_TYPE_LABELS = {
   poll: 'Umfrage',
   wordcloud: 'Wortwolke',

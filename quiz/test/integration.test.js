@@ -116,20 +116,70 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const openAck = await emitAck(p1, 'player:answer', { text: 'Mehr Workshops bitte!' });
   assert.equal(openAck.ok, true);
 
-  // 6. Toggle options, Reaction, Q&A, Reset current slide, Kick player
+  // 6. Toggle options, Reaction across all views (beamer, host, sender, other player), Q&A, Lock Quiz, Lock Registrations, Kick player
   await emitAck(host, 'host:toggleOption', { option: 'showQrOverlay', value: true });
   await emitAck(host, 'host:toggleOption', { option: 'hideResults', value: true });
-  const reactionWait = waitForEvent(beamer, 'quiz:reaction', (r) => r.emoji === '🔥');
-  await emitAck(p1, 'player:reaction', { emoji: '🔥' });
-  await reactionWait;
+
+  const reactionBeamerWait = waitForEvent(beamer, 'quiz:reaction', (r) => r.emoji === '🔥');
+  const reactionHostWait = waitForEvent(host, 'quiz:reaction', (r) => r.emoji === '🔥');
+  const reactionP1Wait = waitForEvent(p1, 'quiz:reaction', (r) => r.emoji === '🔥');
+  const reactionP2Wait = waitForEvent(p2, 'quiz:reaction', (r) => r.emoji === '🔥');
+  const reactRes = await emitAck(p1, 'player:reaction', { emoji: '🔥' });
+  assert.equal(reactRes.ok, true);
+  await Promise.all([reactionBeamerWait, reactionHostWait, reactionP1Wait, reactionP2Wait]);
+
+  // Quiz lock blocks reactions, answers, Q&A until unlocked
+  await emitAck(host, 'host:toggleOption', { option: 'quizLocked', value: true });
+  const lockedQa = await emitAck(p1, 'qa:submit', { text: 'Locked test?', anonymous: true });
+  assert.equal(lockedQa.ok, false);
+  const lockedReact = await emitAck(p1, 'player:reaction', { emoji: '👏' });
+  assert.equal(lockedReact.ok, false);
+  await emitAck(host, 'host:toggleOption', { option: 'quizLocked', value: false });
 
   const qaSub = await emitAck(p1, 'qa:submit', { text: 'Wann ist das Sommerfest?', anonymous: true });
   assert.equal(qaSub.ok, true);
   await emitAck(p2, 'qa:upvote', { qaId: qaSub.item.id });
 
+  const p2ResetWait = waitForEvent(p2, 'player:resetSession');
   await emitAck(host, 'host:kickPlayer', { playerId: 'p2-id' });
+  await p2ResetWait;
   const afterKick = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
   assert.equal(afterKick.playerCount, 1);
+
+  // Join lock prevents new registrations while keeping existing player
+  await emitAck(host, 'host:toggleOption', { option: 'joinLocked', value: true });
+  const p3 = ioClient(baseUrl, { auth: { role: 'player' }, transports: ['websocket'] });
+  await waitForEvent(p3, 'state:player');
+  const blockedJoin = await emitAck(p3, 'player:join', { playerId: 'p3-id', name: 'Blocked' });
+  assert.equal(blockedJoin.ok, false);
+  p3.disconnect();
+  await emitAck(host, 'host:toggleOption', { option: 'joinLocked', value: false });
+
+  // Room code lookup & regeneration, startQuiz, restartQuiz (keepPlayers), clearAllPlayers
+  const hostStateNow = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.match(hostStateNow.joinCode, /^\d{6}$/);
+  const roomLookup = await (await fetch(`${baseUrl}/api/room/${hostStateNow.joinCode}`)).json();
+  assert.equal(roomLookup.ok, true);
+  assert.equal(roomLookup.quizId, hostStateNow.quizId);
+
+  const regen = await emitAck(host, 'host:regenerateCode', {});
+  assert.equal(regen.ok, true);
+  const stateAfterRegen = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.match(stateAfterRegen.joinCode, /^\d{6}$/);
+  assert.notEqual(stateAfterRegen.joinCode, hostStateNow.joinCode);
+
+  const started = await emitAck(host, 'host:startQuiz', {});
+  assert.equal(started.ok, true);
+  const stateAfterStart = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.equal(stateAfterStart.mode, 'slide');
+  assert.equal(stateAfterStart.currentSlideIndex, 0);
+
+  const restarted = await emitAck(host, 'host:restartQuiz', { keepPlayers: true });
+  assert.equal(restarted.ok, true);
+  const stateAfterRestart = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.equal(stateAfterRestart.mode, 'lobby');
+  assert.equal(stateAfterRestart.playerCount, 1);
+  assert.equal(stateAfterRestart.leaderboard[0].score, 0);
 
   await emitAck(host, 'host:resetCurrentSlide', {});
   const afterSlideReset = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
@@ -177,9 +227,19 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const csvBytes = new Uint8Array(await csvRes.arrayBuffer());
   assert.deepEqual([...csvBytes.slice(0, 3)], [0xEF, 0xBB, 0xBF]);
 
-  // Delete second quiz cleanly
+  // Clear all players on live quiz + delete second quiz cleanly
   const host2 = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
   await waitForEvent(host2, 'state:host');
+  const pCheck = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p1-id' }, transports: ['websocket'] });
+  await waitForEvent(pCheck, 'state:player');
+  const pResetWait = waitForEvent(pCheck, 'player:resetSession');
+  const cleared = await emitAck(host2, 'host:clearAllPlayers', {});
+  assert.equal(cleared.ok, true);
+  await pResetWait;
+  const hAfterClear = await (await fetch(`${baseUrl}/health`)).json();
+  assert.equal(hAfterClear.players, 0);
+  pCheck.disconnect();
+
   await emitAck(host2, 'host:deleteQuiz', { quizId: created.quizId });
   const hAfterDel = await (await fetch(`${baseUrl}/health`)).json();
   assert.equal(hAfterDel.quizzes, 1);

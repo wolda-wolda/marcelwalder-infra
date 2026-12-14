@@ -17,6 +17,7 @@ export class QuizDatabase {
       CREATE TABLE IF NOT EXISTS quizzes (
         id TEXT PRIMARY KEY,
         slug TEXT NOT NULL UNIQUE,
+        join_code TEXT,
         title TEXT NOT NULL,
         is_live INTEGER NOT NULL DEFAULT 0,
         mode TEXT NOT NULL DEFAULT 'lobby',
@@ -29,6 +30,7 @@ export class QuizDatabase {
         hide_results INTEGER NOT NULL DEFAULT 0,
         reactions_enabled INTEGER NOT NULL DEFAULT 1,
         join_locked INTEGER NOT NULL DEFAULT 0,
+        quiz_locked INTEGER NOT NULL DEFAULT 0,
         revealed_slide_ids_json TEXT NOT NULL DEFAULT '[]',
         slides_json TEXT NOT NULL DEFAULT '[]',
         created_at INTEGER NOT NULL,
@@ -76,6 +78,16 @@ export class QuizDatabase {
       CREATE INDEX IF NOT EXISTS idx_qa_quiz ON qa_items(quiz_id);
     `);
 
+    // Idempotent schema migration for existing SQLite databases
+    const cols = new Set(this.db.prepare('PRAGMA table_info(quizzes)').all().map((c) => c.name));
+    if (!cols.has('join_code')) {
+      this.db.exec('ALTER TABLE quizzes ADD COLUMN join_code TEXT');
+    }
+    if (!cols.has('quiz_locked')) {
+      this.db.exec('ALTER TABLE quizzes ADD COLUMN quiz_locked INTEGER NOT NULL DEFAULT 0');
+    }
+    this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_quizzes_join_code ON quizzes(join_code)');
+
     this.stmt = {
       listQuizzes: this.db.prepare('SELECT * FROM quizzes ORDER BY is_live DESC, created_at ASC'),
       listPlayersByQuiz: this.db.prepare('SELECT * FROM players WHERE quiz_id = ?'),
@@ -84,13 +96,14 @@ export class QuizDatabase {
 
       upsertQuiz: this.db.prepare(`
         INSERT INTO quizzes (
-          id, slug, title, is_live, mode, current_slide_index, slide_phase,
+          id, slug, join_code, title, is_live, mode, current_slide_index, slide_phase,
           slide_started_at, slide_ends_at, allow_anytime_qa, show_qr_overlay,
-          hide_results, reactions_enabled, join_locked, revealed_slide_ids_json,
+          hide_results, reactions_enabled, join_locked, quiz_locked, revealed_slide_ids_json,
           slides_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           slug = excluded.slug,
+          join_code = excluded.join_code,
           title = excluded.title,
           is_live = excluded.is_live,
           mode = excluded.mode,
@@ -103,6 +116,7 @@ export class QuizDatabase {
           hide_results = excluded.hide_results,
           reactions_enabled = excluded.reactions_enabled,
           join_locked = excluded.join_locked,
+          quiz_locked = excluded.quiz_locked,
           revealed_slide_ids_json = excluded.revealed_slide_ids_json,
           slides_json = excluded.slides_json,
           updated_at = excluded.updated_at
