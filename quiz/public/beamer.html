@@ -2,18 +2,20 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#C81E2B">
   <title>sh.asus – Beamer-Ansicht</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/beamer.css">
 </head>
 <body class="beamer-body">
   <header class="beamer-topbar">
-    <div style="display:flex;align-items:center;gap:0.9rem;">
+    <div style="display:flex;align-items:center;gap:0.9rem;flex-wrap:wrap;">
       <div class="brand-badge">
         <span class="brand-dot">sh.asus</span>
-        <span>Vollversammlung – Live Quiz &amp; Q&amp;A</span>
+        <span id="beamer-quiz-title">Vollversammlung – Live Quiz &amp; Q&amp;A</span>
       </div>
       <span id="beamer-player-pill" class="pill pill--petrol tabular">0 Teilnehmende</span>
       <span id="beamer-url-pill" class="pill" style="font-family:var(--font-mono);"></span>
@@ -27,6 +29,8 @@
   </header>
 
   <main id="beamer-stage" class="beamer-stage"></main>
+  <div id="qr-corner" class="qr-corner" hidden></div>
+  <div id="reaction-layer" class="reaction-layer" aria-hidden="true"></div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="/js/beamer.js"></script>

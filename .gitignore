@@ -33,3 +33,4 @@ Thumbs.db
 # Quiz app local runtime artifacts
 quiz/node_modules/
 quiz/data/state.json*
+quiz/data/*.db*

@@ -56,6 +56,8 @@ restic backup \
     --exclude-caches \
     --exclude='/opt/uptime-kuma/data/*.db-wal' \
     --exclude='/opt/uptime-kuma/data/*.db-shm' \
+    --exclude='/opt/sh-asus-quiz/data/*.db-wal' \
+    --exclude='/opt/sh-asus-quiz/data/*.db-shm' \
     "${paths[@]}"
 
 restic forget \

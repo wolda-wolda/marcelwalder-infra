@@ -1,4 +1,4 @@
-// Self-hosted Popover/Dialog helpers (CSS @supports fallback handles browsers without :popover-open)
+// Self-hosted Popover/Dialog/Validation helpers (strict CSP, zero external requests)
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -30,6 +30,8 @@ export const SLIDE_TYPE_LABELS = {
   quiz: 'Quizfrage',
   estimate: 'Schätzfrage',
   ranking: 'Prioritäten',
+  scale: 'Skala-Bewertung',
+  open: 'Offene Karten',
   qa: 'Q&A & Ideen'
 };
 
@@ -62,7 +64,6 @@ function ensureToastRegion() {
 
 export function showToast(message, variant = 'info', durationMs = 4500) {
   ensureToastRegion();
-  // Do not surface toasts behind an open modal dialog (background content is inert)
   if (document.querySelector('dialog[open]')) {
     return;
   }
@@ -180,6 +181,102 @@ export function confirmDialog({
       dialog.returnValue = '';
       dialog.remove();
       resolve(confirmed);
+    });
+
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
+export function promptDialog({
+  title,
+  body = '',
+  label = 'Bezeichnung',
+  hint = '2–80 Zeichen.',
+  defaultValue = '',
+  confirmLabel = 'Speichern',
+  cancelLabel = 'Abbrechen',
+  extraSelect = null
+}) {
+  return new Promise((resolve) => {
+    const uid = Math.random().toString(36).slice(2, 8);
+    const titleId = `dlg-p-title-${uid}`;
+    const inputId = `dlg-p-input-${uid}`;
+    const hintId = `dlg-p-hint-${uid}`;
+    const errId = `dlg-p-err-${uid}`;
+
+    const input = el('input', {
+      id: inputId,
+      type: 'text',
+      class: 'input',
+      required: true,
+      minlength: 2,
+      maxlength: 80,
+      value: defaultValue,
+      autofocus: true,
+      'aria-describedby': hintId,
+      'data-error': errId
+    });
+
+    const selectEl = extraSelect
+      ? el('select', { class: 'input' },
+          ...extraSelect.options.map((o) => el('option', { value: o.value }, o.label))
+        )
+      : null;
+
+    const form = el('form', { novalidate: true },
+      el('div', { class: 'field' },
+        el('label', { for: inputId }, label),
+        el('span', { id: hintId, class: 'hint' }, hint),
+        input,
+        el('div', { id: errId, class: 'error-msg' },
+          el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
+          ' Bitte gib mindestens 2 Zeichen ein.'
+        )
+      ),
+      selectEl
+        ? el('div', { class: 'field' },
+            el('label', {}, extraSelect.label),
+            selectEl
+          )
+        : null,
+      el('div', { class: 'dialog-actions' },
+        el('button', {
+          type: 'button',
+          class: 'btn',
+          onClick: () => dialog.close()
+        }, cancelLabel),
+        el('button', { type: 'submit', class: 'btn btn--primary' }, confirmLabel)
+      )
+    );
+
+    const dialog = el('dialog', {
+      closedby: 'any',
+      'aria-labelledby': titleId
+    },
+      el('h1', { id: titleId }, title),
+      body ? el('p', {}, body) : null,
+      form
+    );
+
+    attachClosedByFallback(dialog);
+    initFormValidation(form);
+
+    let result = null;
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (!form.reportValidity()) return;
+      result = {
+        value: input.value.trim(),
+        extra: selectEl ? selectEl.value : null
+      };
+      dialog.close('confirm');
+    });
+
+    dialog.addEventListener('close', () => {
+      dialog.returnValue = '';
+      dialog.remove();
+      resolve(result);
     });
 
     document.body.append(dialog);

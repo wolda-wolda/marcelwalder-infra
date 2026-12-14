@@ -5,6 +5,7 @@ export function createDefaultSlides() {
       type: 'poll',
       title: 'Welche Außenstelle bzw. Uni-Stadt vertrittst du heute?',
       subtitle: 'Warm-up zum Ankommen – noch ohne Punkte',
+      allowMultiple: false,
       options: [
         'Innsbruck',
         'Wien',
@@ -157,16 +158,18 @@ export function createDefaultSlides() {
       explanation: 'Die Sektion BBB betreut seit der Gründung der Freien Universität Bozen die Studierenden an den Südtiroler Standorten Bozen, Brixen und Bruneck.'
     },
     {
-      id: 'slide-12-satisfaction-poll',
-      type: 'poll',
-      title: 'Wie zufrieden warst du im letzten Jahr mit den Infos, Services und Events der sh.asus?',
-      subtitle: 'Ehrliches Stimmungsbild für den neuen Vorstand',
-      options: [
-        '5 / 5 – Sehr zufrieden, weiter so!',
-        '4 / 5 – Gut, mit kleinen Wünschen',
-        '3 / 5 – Solide, da geht noch mehr',
-        '1–2 / 5 – Ausbaufähig (schreib uns ins Q&A!)',
-        'Bin heute zum ersten Mal dabei'
+      id: 'slide-12-feedback-scale',
+      type: 'scale',
+      title: 'Wie zufrieden warst du im letzten Jahr mit unseren Bereichen?',
+      subtitle: 'Bewerte jeden Bereich von 1 (ausbaufähig) bis 5 (hervorragend)',
+      maxScale: 5,
+      minLabel: '1 = Ausbaufähig',
+      maxLabel: '5 = Hervorragend',
+      statements: [
+        'Infos & Kommunikation (Instagram, Newsletter, Website)',
+        'Beratung (Studienbeihilfe, Wohnen, Studium)',
+        'Events, Kultur & Gemeinschaft in den Außenstellen',
+        'Hochschulpolitische Vertretung & Sichtbarkeit'
       ]
     },
     {
@@ -178,11 +181,39 @@ export function createDefaultSlides() {
       placeholder: 'z. B. Sommerfest, Wohnbörse, Podiumsdiskussion …'
     },
     {
-      id: 'slide-14-qa',
+      id: 'slide-14-open-feedback',
+      type: 'open',
+      title: 'Eine konkrete Sache, die wir unbedingt beibehalten oder ändern sollten:',
+      subtitle: 'Kurze Karten-Rückmeldung fürs Vorstandsprotokoll',
+      placeholder: 'Dein ehrliches Feedback in 1–2 Sätzen …',
+      maxLength: 200
+    },
+    {
+      id: 'slide-15-qa',
       type: 'qa',
       title: 'Offenes Q&A & Ideenwand an den neuen Vorstand',
       subtitle: 'Stell anonym oder mit Namen Fragen & vote gute Vorschläge hoch!',
       placeholder: 'Deine Frage, Anregung oder konkretes Feedback an den Vorstand …'
+    }
+  ];
+}
+
+export function createBlankSlides() {
+  return [
+    {
+      id: 'slide-1-welcome-poll',
+      type: 'poll',
+      title: 'Kurzes Warm-up: Wie ist die Stimmung?',
+      subtitle: 'Erste Abstimmung zum Start',
+      allowMultiple: false,
+      options: ['Super!', 'Ganz gut', 'Noch etwas müde']
+    },
+    {
+      id: 'slide-2-qa',
+      type: 'qa',
+      title: 'Fragen & Feedback',
+      subtitle: 'Reiche deine Gedanken anonym oder mit Namen ein',
+      placeholder: 'Deine Frage oder Anmerkung …'
     }
   ];
 }

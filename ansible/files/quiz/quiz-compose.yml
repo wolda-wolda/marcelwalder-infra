@@ -14,13 +14,14 @@ services:
       PORT: "3000"
       DATA_DIR: "/app/data"
       PUBLIC_URL: "https://quiz.marcelwalder.eu"
+      MEM_LIMIT_MB: "384"
     volumes:
       - /opt/sh-asus-quiz/data:/app/data
     read_only: true
     tmpfs:
       - /tmp
-    mem_limit: 256m
-    pids_limit: 128
+    mem_limit: 384m
+    pids_limit: 256
     cap_drop:
       - ALL
     security_opt:

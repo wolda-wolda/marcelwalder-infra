@@ -19,6 +19,7 @@ button, input, select, textarea {
 
 button {
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .tabular {
@@ -194,6 +195,7 @@ button {
   width: 100%;
   min-height: 44px;
   padding: 0.6rem 0.85rem;
+  font-size: 16px;
   border-radius: var(--radius-md);
   border: 1.5px solid var(--border-strong);
   background: var(--surface);
@@ -357,7 +359,8 @@ dialog p {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toast[popover], .btn {
+  .toast[popover], .btn, .timer-fill, .reaction-float {
     transition: none;
+    animation: none;
   }
 }

@@ -2,8 +2,10 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#C81E2B">
   <title>sh.asus – Live Quiz &amp; Feedback</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/base.css">
   <link rel="stylesheet" href="/css/player.css">
@@ -13,7 +15,7 @@
     <header class="player-header">
       <div class="brand-badge">
         <span class="brand-dot">sh.asus</span>
-        <span>Vollversammlung</span>
+        <span id="player-quiz-title">Vollversammlung</span>
       </div>
       <div id="player-scorebar" class="player-scorebar"></div>
     </header>
@@ -23,9 +25,9 @@
 
   <div id="player-dock" class="player-dock" hidden>
     <div class="player-dock__inner">
-      <span id="dock-status" class="hint" style="margin:0;"></span>
+      <div id="reaction-bar" class="reaction-bar" aria-label="Live-Reaktionen"></div>
       <button type="button" id="open-qa-btn" class="btn btn--petrol btn--sm">
-        Q&amp;A / Idee einreichen (<span id="qa-badge-count" class="tabular">0</span>)
+        Q&amp;A / Idee (<span id="qa-badge-count" class="tabular">0</span>)
       </button>
     </div>
   </div>

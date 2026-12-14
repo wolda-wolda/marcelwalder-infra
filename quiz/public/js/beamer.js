@@ -1,16 +1,22 @@
 import { el, formatRemaining, SLIDE_TYPE_LABELS, TILE_COLORS } from './ui.js';
 import { stageSound } from './sound.js';
 
+const params = new URLSearchParams(window.location.search);
+const quizSlug = params.get('q') || '';
+
 const stageEl = document.getElementById('beamer-stage');
+const titleEl = document.getElementById('beamer-quiz-title');
 const playerPill = document.getElementById('beamer-player-pill');
 const urlPill = document.getElementById('beamer-url-pill');
+const qrCorner = document.getElementById('qr-corner');
+const reactionLayer = document.getElementById('reaction-layer');
 const soundBtn = document.getElementById('sound-toggle');
 const themeBtn = document.getElementById('theme-toggle');
 const fullscreenBtn = document.getElementById('fullscreen-btn');
 
 let state = null;
 let serverOffsetMs = 0;
-let qrData = { url: window.location.origin, svgNode: null };
+let qrData = { url: window.location.origin, svgNode: null, slug: null };
 let prevPhaseKey = '';
 let lastTickSec = null;
 
@@ -32,16 +38,19 @@ fullscreenBtn.addEventListener('click', () => {
   }
 });
 
-async function loadQr() {
+async function loadQr(slug = quizSlug) {
   try {
-    const res = await fetch('/api/qr');
+    const query = slug ? `?q=${encodeURIComponent(slug)}` : '';
+    const res = await fetch(`/api/qr${query}`);
     const data = await res.json();
     qrData.url = data.url;
+    qrData.slug = data.quizSlug;
     const parsed = new DOMParser().parseFromString(data.svg, 'image/svg+xml').documentElement;
     if (parsed && parsed.nodeName.toLowerCase() === 'svg') {
       qrData.svgNode = document.importNode(parsed, true);
     }
     urlPill.textContent = qrData.url;
+    renderCornerQr();
     if (state?.mode === 'lobby') renderStage();
   } catch {
     urlPill.textContent = window.location.origin;
@@ -49,24 +58,57 @@ async function loadQr() {
 }
 loadQr();
 
-const socket = io({ auth: { role: 'beamer' } });
+const socket = io({
+  transports: ['websocket', 'polling'],
+  auth: { role: 'beamer', quizSlug }
+});
 
 socket.on('state:beamer', (nextState) => {
   serverOffsetMs = nextState.serverTime - Date.now();
-  const nextPhaseKey = `${nextState.mode}:${nextState.slide?.id}:${nextState.slidePhase}`;
+  const nextPhaseKey = `${nextState.quizId}:${nextState.mode}:${nextState.slide?.id}:${nextState.slidePhase}`;
   if (prevPhaseKey && nextPhaseKey !== prevPhaseKey) {
     if (nextState.mode === 'podium') stageSound.podium();
     else if (nextState.slidePhase === 'revealed') stageSound.reveal();
   }
   prevPhaseKey = nextPhaseKey;
+  const slugChanged = qrData.slug !== nextState.quizSlug;
   state = nextState;
+  if (slugChanged) {
+    loadQr(nextState.isLive ? '' : nextState.quizSlug);
+  }
   renderTopbar();
+  renderCornerQr();
   renderStage();
+});
+
+socket.on('quiz:reaction', ({ emoji }) => {
+  if (!state?.reactionsEnabled || !emoji) return;
+  if (reactionLayer.childElementCount >= 25) return;
+  const left = 10 + Math.random() * 80;
+  const node = el('span', {
+    class: 'reaction-float',
+    style: { left: `${left.toFixed(1)}%` }
+  }, emoji);
+  reactionLayer.append(node);
+  setTimeout(() => node.remove(), 2500);
 });
 
 function renderTopbar() {
   if (!state) return;
+  titleEl.textContent = state.quizTitle || 'sh.asus Quiz';
   playerPill.textContent = `${state.playerCount} Teilnehmende (${state.connectedCount} aktiv)`;
+}
+
+function renderCornerQr() {
+  if (!state || !state.showQrOverlay || state.mode === 'lobby' || !qrData.svgNode) {
+    qrCorner.hidden = true;
+    return;
+  }
+  qrCorner.replaceChildren(
+    qrData.svgNode.cloneNode(true),
+    el('div', { class: 'qr-corner__url' }, qrData.url.replace(/^https?:\/\//, ''))
+  );
+  qrCorner.hidden = false;
 }
 
 function renderLobby() {
@@ -89,7 +131,7 @@ function renderLobby() {
     ),
     el('div', {},
       el('span', { class: 'pill pill--crimson' }, 'Lobby geöffnet'),
-      el('h1', { class: 'stage-title' }, 'sh.asus Vollversammlung: Quiz, Stimmungsbild & Q&A'),
+      el('h1', { class: 'stage-title' }, state.quizTitle || 'sh.asus Quiz & Feedback'),
       el('p', { class: 'stage-subtitle' },
         'Scanne den QR-Code oder öffne den Link im Browser. Keine App nötig!'
       ),
@@ -122,6 +164,16 @@ function renderSlideStage(slide) {
           state.slidePhase === 'open' ? 'Abstimmung läuft' : (state.slidePhase === 'locked' ? 'Gesperrt' : 'Aufgelöst')
         )
   );
+
+  if (state.hideResults && !isRevealed && slide.type !== 'qa') {
+    return el('section', { style: { display: 'flex', flexDirection: 'column', gap: '1.4rem' } },
+      head,
+      el('div', { class: 'card', style: { padding: '3rem 2rem', textAlign: 'center' } },
+        el('p', { class: 'stage-title', style: { fontSize: '2rem', margin: 0 } }, '🙈 Ergebnisse verborgen'),
+        el('p', { class: 'stage-subtitle' }, `Stimme jetzt auf deinem Handy ab! Bisher eingegangen: ${agg.responseCount || 0}`)
+      )
+    );
+  }
 
   let body;
 
@@ -228,6 +280,39 @@ function renderSlideStage(slide) {
         )
       )
     );
+  } else if (slide.type === 'scale') {
+    const maxScale = slide.maxScale || 5;
+    const statements = agg.statements || [];
+    body = el('div', { class: 'scale-stage-list' },
+      ...statements.map((st) => {
+        const pct = Math.max(0, Math.min(100, (st.avg / maxScale) * 100));
+        return el('div', { class: 'scale-stage-row' },
+          el('strong', { style: { fontSize: '1.2rem' } }, st.label),
+          el('div', {},
+            el('div', { class: 'scale-track' },
+              el('div', { class: 'scale-track__fill', style: { width: `${pct.toFixed(1)}%` } })
+            ),
+            el('div', { style: { display: 'flex', justifyContent: 'space-between', marginTop: '0.35rem' }, class: 'hint' },
+              el('span', {}, slide.minLabel || '1'),
+              el('span', {}, slide.maxLabel || String(maxScale))
+            )
+          ),
+          el('span', { class: 'pill pill--petrol tabular', style: { fontSize: '1.15rem' } }, `Ø ${st.avg} / ${maxScale} (${st.count})`)
+        );
+      })
+    );
+  } else if (slide.type === 'open') {
+    const entries = agg.entries || [];
+    body = entries.length
+      ? el('div', { class: 'open-stage-grid' },
+          ...entries.slice(0, 12).map((e) =>
+            el('article', { class: 'open-stage-card' },
+              el('p', { style: { margin: '0 0 0.5rem' } }, e.text),
+              el('span', { class: 'hint', style: { margin: 0 } }, `${e.author}${e.branch ? ` · ${e.branch}` : ''}`)
+            )
+          )
+        )
+      : el('div', { class: 'card' }, el('p', { class: 'stage-subtitle' }, 'Warte auf offene Karten-Beiträge vom Publikum …'));
   } else {
     const items = (state.qaItems || []).slice(0, 12);
     body = items.length
@@ -303,7 +388,7 @@ function renderLeaderboardOrPodium() {
   );
 
   return el('section', { style: { display: 'flex', flexDirection: 'column', gap: '1.25rem' } },
-    el('h1', { class: 'stage-title' }, isPodium ? 'Siegerehrung – sh.asus Vollversammlung' : 'Aktuelle Quiz-Rangliste'),
+    el('h1', { class: 'stage-title' }, isPodium ? `Siegerehrung – ${state.quizTitle}` : 'Aktuelle Quiz-Rangliste'),
     podium,
     table
   );
