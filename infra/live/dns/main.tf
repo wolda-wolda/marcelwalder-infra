@@ -45,6 +45,12 @@ locals {
       content   = local.mail_ip
       ttl       = 300
     }
+    quiz_a = {
+      subdomain = "quiz"
+      type      = "A"
+      content   = local.mail_ip
+      ttl       = 300
+    }
     analytics_a = {
       subdomain = "analytics"
       type      = "A"
