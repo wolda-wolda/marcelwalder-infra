@@ -74,7 +74,7 @@ if [ "$KUMA_CODE" != "200" ] && [ "$KUMA_CODE" != "302" ]; then
     fi
 fi
 
-# 5. sh-asus-quiz HTTP backend (127.0.0.1:3002/health)
+# 5. sh-asus-quiz HTTP backend (127.0.0.1:3002/health, skipped until compose.yml is deployed)
 if [ -f /opt/sh-asus-quiz/compose.yml ]; then
     QUIZ_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3002/health || echo '000')"
     if [ "$QUIZ_CODE" != "200" ]; then

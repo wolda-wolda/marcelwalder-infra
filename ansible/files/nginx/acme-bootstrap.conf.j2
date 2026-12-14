@@ -1,15 +1,16 @@
+{% set cert = item.item | default(item) %}
 server {
     listen 80;
     listen [::]:80;
-    server_name {{ item.server_names }};
+    server_name {{ cert.server_names }};
 
     location /.well-known/acme-challenge/ {
-        root {{ item.webroot }};
+        root {{ cert.webroot }};
         try_files $uri =404;
     }
 
     location / {
-        return 200 "{{ item.domain }} ACME bootstrap\n";
+        return 200 "{{ cert.domain }} ACME bootstrap\n";
         add_header Content-Type text/plain;
     }
 }

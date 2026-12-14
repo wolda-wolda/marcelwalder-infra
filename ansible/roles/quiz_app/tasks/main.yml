@@ -1,4 +1,5 @@
 ---
+# Provisions /opt/sh-asus-quiz, auto-generates HOST_PIN, and runs the container on 127.0.0.1:3002
 - name: Ensure sh-asus-quiz directories exist with least-privilege permissions
   ansible.builtin.file:
     path: "{{ item.path }}"
