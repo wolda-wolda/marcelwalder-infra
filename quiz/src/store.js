@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { createDefaultSlides } from '../data/default-slides.js';
+import { createDefaultSlides } from './default-slides.js';
 
 const VALID_BRANCHES = new Set([
   'Innsbruck',
