@@ -57,7 +57,8 @@ export async function createAppServer({
   publicUrl = process.env.PUBLIC_URL || ''
 } = {}) {
   const app = express();
-  app.set('trust proxy', true);
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
   const httpServer = http.createServer(app);
@@ -102,6 +103,12 @@ export async function createAppServer({
   }
   function recordAuthFailure(ip) {
     const now = Date.now();
+    if (authFailures.size > 5000) {
+      for (const [k, v] of authFailures.entries()) {
+        if (now - v.firstAt > AUTH_WINDOW_MS) authFailures.delete(k);
+      }
+      if (authFailures.size > 5000) authFailures.clear();
+    }
     const entry = authFailures.get(ip);
     if (!entry || now - entry.firstAt > AUTH_WINDOW_MS) {
       authFailures.set(ip, { count: 1, firstAt: now });
@@ -219,11 +226,12 @@ export async function createAppServer({
   };
 
   function requireHostPin(req, res, next) {
+    res.setHeader('Cache-Control', 'no-store');
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     if (isAuthRateLimited(ip)) {
       return res.status(429).json({ ok: false, error: 'Zu viele Fehlversuche. Bitte kurz warten.' });
     }
-    const pin = String(req.get('x-host-pin') || req.query.pin || '');
+    const pin = String(req.get('x-host-pin') || '');
     if (!verifyPin(pin, hostPin)) {
       recordAuthFailure(ip);
       return res.status(401).json({ ok: false, error: 'Ungültige Moderations-PIN.' });
@@ -265,14 +273,15 @@ export async function createAppServer({
         margin: 1,
         color: { dark: '#141414', light: '#0000' }
       });
-      res.json({ url, svg, quizSlug: quiz?.slug || null, quizTitle: quiz?.title || '', joinCode: quiz?.joinCode || null });
+      res.json({ url, svg, quizSlug: quiz?.slug || null, quizTitle: quiz?.title || '' });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
 
   app.get('/api/room/:code', (req, res) => {
-    const quiz = store.resolveQuizByCodeOrSlug(req.params.code);
+    const cleanCode = String(req.params.code || '').replace(/\s+/g, '');
+    const quiz = /^\d{6}$/.test(cleanCode) ? store.resolveQuizByCodeOrSlug(cleanCode) : null;
     if (!quiz) {
       return res.status(404).json({ ok: false, error: 'Kein Quiz mit diesem Code gefunden.' });
     }
@@ -288,6 +297,7 @@ export async function createAppServer({
 
   // Host Auth & REST Endpoints
   app.post('/api/host/auth', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     if (isAuthRateLimited(ip)) {
       return res.status(429).json({ ok: false, error: 'Zu viele Fehlversuche. Bitte kurz warten.' });
@@ -348,7 +358,10 @@ export async function createAppServer({
     const { role = 'player', playerId = null, pin = '', quizSlug = '', quizId = '' } = socket.handshake.auth || {};
 
     if (role === 'host') {
-      const ip = socket.handshake.headers['x-forwarded-for']?.split(',')[0]?.trim() || socket.handshake.address || 'unknown';
+      const forwardedFor = socket.handshake.headers['x-forwarded-for']
+        ? String(socket.handshake.headers['x-forwarded-for']).split(',').pop().trim()
+        : null;
+      const ip = String(socket.handshake.headers['x-real-ip'] || forwardedFor || socket.handshake.address || 'unknown');
       if (isAuthRateLimited(ip) || !verifyPin(String(pin), hostPin)) {
         recordAuthFailure(ip);
         socket.emit('auth:error', { message: 'Ungültige Moderations-PIN.' });
@@ -380,6 +393,8 @@ export async function createAppServer({
       const existingPlayer = candidateId ? store.getQuiz(targetQuiz.id)?.players[candidateId] : null;
       socket.data.playerId = existingPlayer ? candidateId : null;
       socket.data.lastReactionAt = 0;
+      socket.data.joinFailTimes = [];
+      socket.data.qaSubmitTimes = [];
       if (socket.data.playerId) {
         store.setPlayerConnection(targetQuiz.id, socket.data.playerId, true);
       }
@@ -390,6 +405,12 @@ export async function createAppServer({
 
     socket.on('player:join', (payload, ack) => {
       try {
+        const now = Date.now();
+        socket.data.joinFailTimes = (socket.data.joinFailTimes || []).filter((t) => now - t < 60_000);
+        if (socket.data.joinFailTimes.length >= 10) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Zu viele falsche Raum-Codes. Bitte kurz warten.' });
+          return;
+        }
         const rawCode = String(payload?.joinCode || '').replace(/\s+/g, '');
         if (/^\d{6}$/.test(rawCode)) {
           const matchedQuiz = store.resolveQuizByCodeOrSlug(rawCode);
@@ -407,6 +428,7 @@ export async function createAppServer({
           branch: payload?.branch,
           joinCode: rawCode
         });
+        socket.data.joinFailTimes = [];
         socket.data.playerId = player.id;
         socket.emit('state:player', store.getPlayerState(qId, socket.data.playerId));
         scheduleBroadcast(qId);
@@ -415,6 +437,8 @@ export async function createAppServer({
           ack({ ok: true, player, quizSlug: joinedQuiz.slug, isLive: Boolean(joinedQuiz.isLive) });
         }
       } catch (err) {
+        socket.data.joinFailTimes = socket.data.joinFailTimes || [];
+        socket.data.joinFailTimes.push(Date.now());
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
       }
     });
@@ -434,8 +458,9 @@ export async function createAppServer({
     socket.on('player:reaction', (payload, ack) => {
       const qId = socket.data.quizId;
       const quiz = store.getQuiz(qId);
+      const player = socket.data.playerId ? quiz?.players[socket.data.playerId] : null;
       const emoji = String(payload?.emoji || '');
-      if (!quiz?.reactionsEnabled || quiz.quizLocked || !ALLOWED_REACTIONS.has(emoji)) {
+      if (!player || !quiz?.reactionsEnabled || quiz.quizLocked || !ALLOWED_REACTIONS.has(emoji)) {
         if (typeof ack === 'function') ack({ ok: false });
         return;
       }
@@ -445,19 +470,25 @@ export async function createAppServer({
         return;
       }
       socket.data.lastReactionAt = now;
-      const senderName = socket.data.playerId ? quiz.players[socket.data.playerId]?.name : null;
       io.to(roomBeamer(qId)).to(roomPlayers(qId)).to(roomHost(qId)).emit('quiz:reaction', {
         emoji,
         at: now,
-        from: senderName || null
+        from: player.name || null
       });
       if (typeof ack === 'function') ack({ ok: true });
     });
 
     socket.on('qa:submit', (payload, ack) => {
       try {
+        const now = Date.now();
+        socket.data.qaSubmitTimes = (socket.data.qaSubmitTimes || []).filter((t) => now - t < 30_000);
+        if (socket.data.qaSubmitTimes.length >= 5) {
+          if (typeof ack === 'function') ack({ ok: false, error: 'Zu viele Beiträge in kurzer Zeit. Bitte kurz warten.' });
+          return;
+        }
         const qId = socket.data.quizId;
         const item = store.submitQa(qId, socket.data.playerId, payload || {});
+        socket.data.qaSubmitTimes.push(now);
         socket.emit('state:player', store.getPlayerState(qId, socket.data.playerId));
         scheduleBroadcast(qId);
         if (typeof ack === 'function') ack({ ok: true, item });

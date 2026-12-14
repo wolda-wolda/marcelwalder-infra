@@ -58,9 +58,17 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.equal(health.quizzes, 1);
 
   const qrRes = await fetch(`${baseUrl}/api/qr`);
+  assert.equal(qrRes.headers.get('x-powered-by'), null);
   const qr = await qrRes.json();
   assert.equal(qr.url, 'https://quiz.sh.example');
+  assert.equal(qr.joinCode, undefined);
   assert.match(qr.svg, /<svg/);
+
+  const slugRoomRes = await fetch(`${baseUrl}/api/room/sh-asus-vv`);
+  assert.equal(slugRoomRes.status, 404);
+
+  const queryPinRes = await fetch(`${baseUrl}/api/host/state?pin=2026`);
+  assert.equal(queryPinRes.status, 401);
 
   const badAuth = await fetch(`${baseUrl}/api/host/auth`, {
     method: 'POST',
@@ -71,6 +79,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
 
   const metricsRes = await fetch(`${baseUrl}/api/host/metrics`, { headers: { 'x-host-pin': '2026' } });
   assert.equal(metricsRes.status, 200);
+  assert.equal(metricsRes.headers.get('cache-control'), 'no-store');
   const metrics = await metricsRes.json();
   assert.equal(typeof metrics.rssMb, 'number');
   assert.equal(typeof metrics.dbSizeKb, 'number');
@@ -91,11 +100,13 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.match(liveCode, /^\d{6}$/);
   assert.equal(p1InitState.joinCode, null);
 
-  // Room code is mandatory
+  // Room code is mandatory & unjoined sockets cannot submit Q&A or reactions
   const missingCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck' });
   assert.equal(missingCodeJoin.ok, false);
   const wrongCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck', joinCode: '000000' });
   assert.equal(wrongCodeJoin.ok, false);
+  assert.equal((await emitAck(p1, 'qa:submit', { text: 'Unjoined QA?', anonymous: true })).ok, false);
+  assert.equal((await emitAck(p1, 'player:reaction', { emoji: '🔥' })).ok, false);
 
   assert.equal((await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck', joinCode: liveCode })).ok, true);
   assert.equal((await emitAck(p2, 'player:join', { playerId: 'p2-id', name: 'Lukas', branch: 'Wien', joinCode: liveCode })).ok, true);
@@ -434,4 +445,13 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   await emitAck(host, 'host:toggleOption', { option: 'reactionsEnabled', value: true });
   const reactOn = await emitAck(pStayRefresh, 'player:reaction', { emoji: '👏' });
   assert.equal(reactOn.ok, true);
+
+  // CSV formula neutralization check
+  await emitAck(host, 'host:toggleOption', { option: 'allowAnytimeQa', value: true });
+  const formulaQa = await emitAck(pStayRefresh, 'qa:submit', { text: '=1+1 formula', anonymous: false });
+  assert.equal(formulaQa.ok, true);
+  const csvFormulaRes = await fetch(`${baseUrl}/api/host/export.csv`, { headers: { 'x-host-pin': '2026' } });
+  assert.equal(csvFormulaRes.headers.get('cache-control'), 'no-store');
+  const csvFormulaText = await csvFormulaRes.text();
+  assert.match(csvFormulaText, /"'=1\+1 formula"/);
 });

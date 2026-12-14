@@ -888,12 +888,18 @@ export class QuizStore {
     if (!this.isQaSubmissionOpen(quiz)) {
       throw new Error('Die Q&A-Ideenwand ist aktuell pausiert oder gesperrt.');
     }
+    const player = quiz.players[playerId];
+    if (!player) {
+      throw new Error('Bitte melde dich zuerst mit dem Raum-Code an.');
+    }
+    if (quiz.qaItems.length >= 500) {
+      throw new Error('Maximale Anzahl an Q&A-Beiträgen erreicht.');
+    }
     const cleanText = sanitizeMultilineText(text, 280);
     if (cleanText.length < 3) {
       throw new Error('Bitte gib mindestens 3 Zeichen ein.');
     }
-    const player = quiz.players[playerId];
-    const isAnonymous = Boolean(anonymous) || !player;
+    const isAnonymous = Boolean(anonymous);
     const item = {
       id: `qa-${crypto.randomUUID().slice(0, 8)}`,
       text: cleanText,
@@ -928,7 +934,9 @@ export class QuizStore {
     if (!this.isQaSubmissionOpen(quiz)) {
       throw new Error('Die Q&A-Ideenwand ist aktuell pausiert oder gesperrt.');
     }
-    if (!playerId) throw new Error('Bitte melde dich zuerst an.');
+    if (!playerId || !quiz.players[playerId]) {
+      throw new Error('Bitte melde dich zuerst mit dem Raum-Code an.');
+    }
     const item = quiz.qaItems.find((q) => q.id === qaId && !q.hidden);
     if (!item) throw new Error('Beitrag nicht gefunden.');
     const idx = item.upvotes.indexOf(playerId);
@@ -1639,7 +1647,11 @@ export class QuizStore {
 
   exportCsv(quizId) {
     const quiz = this.requireQuiz(quizId);
-    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const esc = (v) => {
+      const raw = String(v ?? '');
+      const neutralized = /^[\t\r ]*[=+\-@]/.test(raw) ? `'${raw}` : raw;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
     const rows = [
       ['Kategorie', 'Titel / Frage', 'Autor / Außenstelle', 'Antwort / Inhalt', 'Stimmen / Punkte / Status'].map(esc).join(';')
     ];
