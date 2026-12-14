@@ -28,6 +28,7 @@ let state = null;
 let activeTab = 'live'; // 'live' | 'quizzes' | 'editor' | 'export'
 let draftSlides = [];
 let editorDirty = false;
+let forceEditorSync = false;
 let lastQuizId = null;
 
 function connectHost(pin) {
@@ -45,13 +46,22 @@ function connectHost(pin) {
   });
 
   socket.on('state:host', (nextState) => {
-    const switchedQuiz = lastQuizId && lastQuizId !== nextState.quizId;
+    const switchedQuiz = Boolean(lastQuizId && lastQuizId !== nextState.quizId);
     lastQuizId = nextState.quizId;
     state = nextState;
-    if (!editorDirty || switchedQuiz) {
+    const shouldSyncEditor = !editorDirty || switchedQuiz || forceEditorSync;
+    if (shouldSyncEditor) {
       draftSlides = structuredClone(nextState.slides || []);
       editorDirty = false;
     }
+    if (activeTab === 'editor' && !switchedQuiz && !forceEditorSync) {
+      const playerPill = document.getElementById('host-player-pill');
+      if (playerPill) {
+        playerPill.textContent = `${nextState.playerCount} Teilnehmende (${nextState.connectedCount} aktiv)`;
+      }
+      return;
+    }
+    forceEditorSync = false;
     renderHostApp();
   });
 
@@ -125,6 +135,23 @@ function emitHost(event, payload = {}, okMsg = '') {
   });
 }
 
+function saveEditorSlides() {
+  forceEditorSync = true;
+  socket.emit('host:saveSlides', { quizId: state?.quizId, slides: draftSlides }, (res) => {
+    if (!res?.ok) {
+      forceEditorSync = false;
+      showToast(res?.error || 'Folien konnten nicht gespeichert werden.', 'error');
+      return;
+    }
+    editorDirty = false;
+    const sticky = document.getElementById('editor-sticky-save');
+    if (sticky) sticky.hidden = true;
+    const toolbarSave = document.getElementById('editor-toolbar-save');
+    if (toolbarSave) toolbarSave.textContent = 'Änderungen speichern';
+    showToast('Alle Folien live gespeichert!', 'success');
+  });
+}
+
 importForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!importForm.reportValidity()) return;
@@ -138,7 +165,12 @@ importForm.addEventListener('submit', async (e) => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Import fehlgeschlagen');
     editorDirty = false;
+    forceEditorSync = true;
+    if (Array.isArray(data?.slides)) {
+      draftSlides = structuredClone(data.slides);
+    }
     importDialog.close();
+    renderHostApp();
     showToast('Folien-Deck importiert!', 'success');
   } catch (err) {
     showToast(err.message || 'Ungültiges JSON.', 'error');
@@ -654,9 +686,15 @@ function createEmptySlide(type) {
 }
 
 function buildEditorTab() {
-  const newTypeSelect = el('select', { class: 'input', style: { width: 'auto' } },
+  const newTypeSelect = el('select', { class: 'input', style: { width: 'auto' }, 'aria-label': 'Folientyp zum Hinzufügen' },
     ...Object.entries(SLIDE_TYPE_LABELS).map(([k, label]) => el('option', { value: k }, label))
   );
+
+  const setNumIfValid = (rawVal, setter) => {
+    if (rawVal === '') return;
+    const n = Number(rawVal);
+    if (Number.isFinite(n)) setter(n);
+  };
 
   const toolbar = el('div', { class: 'card', style: { marginBottom: '1rem' } },
     el('div', { style: { display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' } },
@@ -666,9 +704,15 @@ function buildEditorTab() {
           type: 'button',
           class: 'btn btn--sm btn--petrol',
           onClick: () => {
-            draftSlides.push(createEmptySlide(newTypeSelect.value));
+            const added = createEmptySlide(newTypeSelect.value);
+            draftSlides.push(added);
             editorDirty = true;
             renderHostApp();
+            const card = document.querySelector(`.editor-card[data-slide-id="${CSS.escape(added.id)}"]`);
+            if (card) {
+              card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              card.querySelector('input[type="text"]')?.focus();
+            }
           }
         }, '+ Folie hinzufügen')
       ),
@@ -698,19 +742,16 @@ function buildEditorTab() {
             });
             if (ok) {
               editorDirty = false;
+              forceEditorSync = true;
               emitHost('host:resetDefaultSlides', {}, 'Standardfolien wiederhergestellt.');
             }
           }
         }, 'sh.asus-Standard laden'),
         el('button', {
+          id: 'editor-toolbar-save',
           type: 'button',
           class: 'btn btn--sm btn--primary',
-          onClick: () => {
-            emitHost('host:saveSlides', { slides: draftSlides }, 'Alle Folien live gespeichert!');
-            editorDirty = false;
-            const sticky = document.getElementById('editor-sticky-save');
-            if (sticky) sticky.hidden = true;
-          }
+          onClick: saveEditorSlides
         }, editorDirty ? 'Änderungen speichern *' : 'Änderungen speichern')
       )
     )
@@ -721,6 +762,8 @@ function buildEditorTab() {
       editorDirty = true;
       const sticky = document.getElementById('editor-sticky-save');
       if (sticky) sticky.hidden = false;
+      const toolbarSave = document.getElementById('editor-toolbar-save');
+      if (toolbarSave) toolbarSave.textContent = 'Änderungen speichern *';
     };
 
     const titleIn = el('input', {
@@ -738,18 +781,38 @@ function buildEditorTab() {
 
     const extraFields = [];
     if (slide.type === 'poll' || slide.type === 'quiz') {
+      const maxOpts = slide.type === 'quiz' ? 6 : 10;
+      const optHint = el('span', { class: 'hint' });
+      const updateOptHint = () => {
+        const len = (slide.options || []).length;
+        optHint.textContent = len < 2
+          ? 'Mindestens 2 Optionen nötig (aktuell unter Minimum).'
+          : (len > maxOpts
+              ? `Maximal ${maxOpts} Optionen werden gespeichert (aktuell ${len}).`
+              : `${len} / ${maxOpts} Optionen aktiv.`);
+        optHint.style.color = len < 2 || len > maxOpts ? 'var(--danger)' : '';
+      };
+
+      let rebuildCorrectSelect = () => {};
+
       const optArea = el('textarea', {
         class: 'input',
         rows: 4,
         onInput: (e) => {
           slide.options = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
+          updateOptHint();
+          rebuildCorrectSelect();
           markDirty();
         }
       }, (slide.options || []).join('\n'));
+      updateOptHint();
+
       extraFields.push(el('div', { class: 'field' },
-        el('label', {}, 'Antwortoptionen (eine pro Zeile)'),
-        optArea
+        el('label', {}, `Antwortoptionen (2–${maxOpts}, eine pro Zeile)`),
+        optArea,
+        optHint
       ));
+
       if (slide.type === 'poll') {
         extraFields.push(
           el('label', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' } },
@@ -762,18 +825,41 @@ function buildEditorTab() {
           )
         );
       }
+
       if (slide.type === 'quiz') {
         const correctSelect = el('select', {
           class: 'input',
-          onChange: (e) => { slide.correctIndex = Number(e.target.value); markDirty(); }
-        }, ...(slide.options || []).map((o, i) => el('option', { value: i, selected: i === slide.correctIndex }, `${i + 1}. ${o}`)));
+          onChange: (e) => {
+            slide.correctIndex = Number(e.target.value) || 0;
+            markDirty();
+          }
+        });
+
+        rebuildCorrectSelect = () => {
+          const opts = (slide.options || []).slice(0, 6);
+          if (!opts.length) {
+            slide.correctIndex = 0;
+            correctSelect.replaceChildren(el('option', { value: 0 }, 'Mindestens 2 Optionen eingeben'));
+            correctSelect.disabled = true;
+            return;
+          }
+          correctSelect.disabled = false;
+          const clamped = Math.max(0, Math.min(Number(slide.correctIndex) || 0, opts.length - 1));
+          slide.correctIndex = clamped;
+          correctSelect.replaceChildren(
+            ...opts.map((o, i) => el('option', { value: i, selected: i === clamped }, `${i + 1}. ${o}`))
+          );
+          correctSelect.value = String(clamped);
+        };
+        rebuildCorrectSelect();
+
         const durIn = el('input', {
           type: 'number',
           class: 'input',
           min: 5,
           max: 180,
           value: slide.durationSec || 25,
-          onInput: (e) => { slide.durationSec = Number(e.target.value); markDirty(); }
+          onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.durationSec = n; }); markDirty(); }
         });
         const expIn = el('input', {
           type: 'text',
@@ -784,56 +870,127 @@ function buildEditorTab() {
         extraFields.push(
           el('div', { class: 'editor-two-col' },
             el('div', { class: 'field' }, el('label', {}, 'Richtige Antwort'), correctSelect),
-            el('div', { class: 'field' }, el('label', {}, 'Zeitlimit (Sekunden)'), durIn)
+            el('div', { class: 'field' }, el('label', {}, 'Zeitlimit (5–180 Sek.)'), durIn)
           ),
           el('div', { class: 'field' }, el('label', {}, 'Kurze Erklärung nach Auflösung'), expIn)
         );
       }
     } else if (slide.type === 'estimate') {
+      const estWarn = el('span', { class: 'hint' });
+      const checkEst = () => {
+        if (!(slide.max > slide.min)) {
+          estWarn.textContent = 'Hinweis: Maximum muss größer als Minimum sein.';
+          estWarn.style.color = 'var(--danger)';
+        } else if (slide.correctValue < slide.min || slide.correctValue > slide.max) {
+          estWarn.textContent = 'Hinweis: Zielwert liegt außerhalb von Minimum–Maximum (wird beim Speichern begrenzt).';
+          estWarn.style.color = 'var(--danger)';
+        } else {
+          estWarn.textContent = '';
+          estWarn.style.color = '';
+        }
+      };
+      checkEst();
       extraFields.push(
         el('div', { class: 'editor-two-col' },
           el('div', { class: 'field' }, el('label', {}, 'Minimum'),
-            el('input', { type: 'number', class: 'input', value: slide.min, onInput: (e) => { slide.min = Number(e.target.value); markDirty(); } })
+            el('input', { type: 'number', class: 'input', value: slide.min, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.min = n; }); checkEst(); markDirty(); } })
           ),
           el('div', { class: 'field' }, el('label', {}, 'Maximum'),
-            el('input', { type: 'number', class: 'input', value: slide.max, onInput: (e) => { slide.max = Number(e.target.value); markDirty(); } })
+            el('input', { type: 'number', class: 'input', value: slide.max, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.max = n; }); checkEst(); markDirty(); } })
+          ),
+          el('div', { class: 'field' }, el('label', {}, 'Schrittweite (Step)'),
+            el('input', { type: 'number', class: 'input', min: 1, value: slide.step || 1, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.step = n; }); markDirty(); } })
           ),
           el('div', { class: 'field' }, el('label', {}, 'Richtiger Zielwert'),
-            el('input', { type: 'number', class: 'input', value: slide.correctValue, onInput: (e) => { slide.correctValue = Number(e.target.value); markDirty(); } })
+            el('input', { type: 'number', class: 'input', value: slide.correctValue, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.correctValue = n; }); checkEst(); markDirty(); } })
           ),
           el('div', { class: 'field' }, el('label', {}, 'Einheit (z. B. Studierende, m)'),
             el('input', { type: 'text', class: 'input', value: slide.unit || '', onInput: (e) => { slide.unit = e.target.value; markDirty(); } })
+          ),
+          el('div', { class: 'field' }, el('label', {}, 'Zeitlimit (5–180 Sek.)'),
+            el('input', { type: 'number', class: 'input', min: 5, max: 180, value: slide.durationSec || 25, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.durationSec = n; }); markDirty(); } })
+          )
+        ),
+        estWarn,
+        el('div', { class: 'field' }, el('label', {}, 'Kurze Erklärung nach Auflösung'),
+          el('input', { type: 'text', class: 'input', value: slide.explanation || '', onInput: (e) => { slide.explanation = e.target.value; markDirty(); } })
+        )
+      );
+    } else if (slide.type === 'wordcloud') {
+      extraFields.push(
+        el('div', { class: 'editor-two-col' },
+          el('div', { class: 'field' }, el('label', {}, 'Max. Begriffe pro Person (1–5)'),
+            el('input', { type: 'number', class: 'input', min: 1, max: 5, value: slide.maxEntriesPerPlayer || 3, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.maxEntriesPerPlayer = n; }); markDirty(); } })
+          ),
+          el('div', { class: 'field' }, el('label', {}, 'Eingabe-Platzhalter'),
+            el('input', { type: 'text', class: 'input', value: slide.placeholder || '', onInput: (e) => { slide.placeholder = e.target.value; markDirty(); } })
           )
         )
       );
     } else if (slide.type === 'ranking') {
+      const rankHint = el('span', { class: 'hint' });
+      const maxSelectIn = el('input', {
+        type: 'number',
+        class: 'input',
+        min: 1,
+        max: Math.max(1, Math.min(5, (slide.items || []).length || 3)),
+        value: slide.maxSelect || 3,
+        onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.maxSelect = n; }); markDirty(); }
+      });
+      const updateRankHint = () => {
+        const len = (slide.items || []).length;
+        const cap = Math.max(1, Math.min(5, len || 1));
+        maxSelectIn.max = String(cap);
+        if ((slide.maxSelect || 1) > cap) {
+          slide.maxSelect = cap;
+          maxSelectIn.value = String(cap);
+        }
+        rankHint.textContent = len < 2 ? 'Mindestens 2 Auswahlpunkte nötig.' : `${len} / 10 Punkte aktiv.`;
+        rankHint.style.color = len < 2 ? 'var(--danger)' : '';
+      };
+      updateRankHint();
       extraFields.push(
         el('div', { class: 'field' },
-          el('label', {}, 'Auswahlpunkte (einer pro Zeile)'),
+          el('label', {}, 'Auswahlpunkte (2–10, einer pro Zeile)'),
           el('textarea', {
             class: 'input',
             rows: 4,
             onInput: (e) => {
               slide.items = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
+              updateRankHint();
               markDirty();
             }
-          }, (slide.items || []).join('\n'))
-        )
+          }, (slide.items || []).join('\n')),
+          rankHint
+        ),
+        el('div', { class: 'field' }, el('label', {}, 'Max. auswählbare Prioritäten (1–5)'), maxSelectIn)
       );
     } else if (slide.type === 'scale') {
+      const scaleHint = el('span', { class: 'hint' });
+      const updateScaleHint = () => {
+        const len = (slide.statements || []).length;
+        scaleHint.textContent = len < 1 ? 'Mindestens 1 Aussage nötig.' : `${len} / 6 Aussagen aktiv.`;
+        scaleHint.style.color = len < 1 ? 'var(--danger)' : '';
+      };
+      updateScaleHint();
       extraFields.push(
         el('div', { class: 'field' },
-          el('label', {}, 'Aussagen für die Bewertung (eine pro Zeile)'),
+          el('label', {}, 'Aussagen für die Bewertung (1–6, eine pro Zeile)'),
           el('textarea', {
             class: 'input',
             rows: 4,
             onInput: (e) => {
               slide.statements = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
+              updateScaleHint();
               markDirty();
             }
-          }, (slide.statements || []).join('\n'))
+          }, (slide.statements || []).join('\n')),
+          scaleHint
         ),
         el('div', { class: 'editor-two-col' },
+          el('div', { class: 'field' }, el('label', {}, 'Skalen-Maximum (3–10)'),
+            el('input', { type: 'number', class: 'input', min: 3, max: 10, value: slide.maxScale || 5, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.maxScale = n; }); markDirty(); } })
+          ),
           el('div', { class: 'field' }, el('label', {}, 'Beschriftung links (Minimum)'),
             el('input', { type: 'text', class: 'input', value: slide.minLabel || '', onInput: (e) => { slide.minLabel = e.target.value; markDirty(); } })
           ),
@@ -848,14 +1005,20 @@ function buildEditorTab() {
           el('div', { class: 'field' }, el('label', {}, 'Eingabe-Platzhalter'),
             el('input', { type: 'text', class: 'input', value: slide.placeholder || '', onInput: (e) => { slide.placeholder = e.target.value; markDirty(); } })
           ),
-          el('div', { class: 'field' }, el('label', {}, 'Maximale Zeichenlänge'),
-            el('input', { type: 'number', class: 'input', min: 40, max: 400, value: slide.maxLength || 200, onInput: (e) => { slide.maxLength = Number(e.target.value); markDirty(); } })
+          el('div', { class: 'field' }, el('label', {}, 'Maximale Zeichenlänge (40–400)'),
+            el('input', { type: 'number', class: 'input', min: 40, max: 400, value: slide.maxLength || 200, onInput: (e) => { setNumIfValid(e.target.value, (n) => { slide.maxLength = n; }); markDirty(); } })
           )
+        )
+      );
+    } else if (slide.type === 'qa') {
+      extraFields.push(
+        el('div', { class: 'field' }, el('label', {}, 'Eingabe-Platzhalter'),
+          el('input', { type: 'text', class: 'input', value: slide.placeholder || '', onInput: (e) => { slide.placeholder = e.target.value; markDirty(); } })
         )
       );
     }
 
-    return el('div', { class: 'editor-card' },
+    return el('div', { class: 'editor-card', dataset: { slideId: slide.id } },
       el('div', { class: 'editor-card__head' },
         el('span', { class: 'pill pill--petrol' }, `${idx + 1}. ${SLIDE_TYPE_LABELS[slide.type] || slide.type}`),
         el('div', { style: { display: 'flex', gap: '0.35rem', flexWrap: 'wrap' } },
@@ -920,16 +1083,24 @@ function buildEditorTab() {
 
   const stickySave = el('div', { id: 'editor-sticky-save', class: 'editor-sticky-save', hidden: !editorDirty },
     el('span', {}, 'Du hast ungespeicherte Folien-Änderungen.'),
-    el('button', {
-      type: 'button',
-      class: 'btn btn--sm btn--primary',
-      onClick: () => {
-        emitHost('host:saveSlides', { slides: draftSlides }, 'Alle Folien live gespeichert!');
-        editorDirty = false;
-        const sticky = document.getElementById('editor-sticky-save');
-        if (sticky) sticky.hidden = true;
-      }
-    }, 'Jetzt speichern')
+    el('div', { style: { display: 'flex', gap: '0.5rem', flexWrap: 'wrap' } },
+      el('button', {
+        type: 'button',
+        class: 'btn btn--sm',
+        style: { background: 'rgba(255,255,255,0.14)', color: '#fff', borderColor: 'rgba(255,255,255,0.28)' },
+        onClick: () => {
+          draftSlides = structuredClone(state?.slides || []);
+          editorDirty = false;
+          renderHostApp();
+          showToast('Entwurfsänderungen verworfen.', 'info');
+        }
+      }, 'Verwerfen'),
+      el('button', {
+        type: 'button',
+        class: 'btn btn--sm btn--primary',
+        onClick: saveEditorSlides
+      }, 'Jetzt speichern')
+    )
   );
 
   return el('div', {}, toolbar, ...cards, stickySave);
@@ -1053,7 +1224,7 @@ function renderHostApp() {
         el('span', { class: 'brand-dot' }, 'sh.asus'),
         el('span', {}, 'Quiz-Studio & Steuerung')
       ),
-      el('span', { class: 'pill pill--petrol tabular' }, `${state.playerCount} Teilnehmende (${state.connectedCount} aktiv)`)
+      el('span', { id: 'host-player-pill', class: 'pill pill--petrol tabular' }, `${state.playerCount} Teilnehmende (${state.connectedCount} aktiv)`)
     ),
     el('div', { style: { display: 'flex', gap: '0.5rem', flexWrap: 'wrap' } },
       el('a', { href: beamerHref, target: '_blank', class: 'btn btn--sm' }, 'Beamer öffnen ↗'),
