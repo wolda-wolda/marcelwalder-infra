@@ -50,6 +50,12 @@
   gap: 1.5rem;
 }
 
+@media (min-width: 960px) {
+  .beamer-body.has-qr-corner .beamer-stage {
+    padding-right: 13rem;
+  }
+}
+
 /* Lobby Layout */
 .lobby-grid {
   display: grid;

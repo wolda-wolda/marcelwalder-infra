@@ -77,6 +77,7 @@ button {
   border-radius: var(--radius-pill);
   font-size: 0.82rem;
   font-weight: 600;
+  white-space: nowrap;
   background: var(--surface-muted);
   color: var(--ink);
   border: 1px solid var(--border);

@@ -227,9 +227,17 @@
     background: rgba(251, 249, 245, 0.97);
     backdrop-filter: blur(8px);
     border-top: 1px solid var(--border);
-    padding: 0.55rem 0.75rem calc(0.6rem + env(safe-area-inset-bottom, 0px));
+    padding: 0.55rem 0.65rem calc(0.6rem + env(safe-area-inset-bottom, 0px));
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 0.4rem;
+    gap: 0.35rem;
+  }
+  .host-mobile-remote .btn {
+    white-space: nowrap;
+    font-size: 0.78rem;
+    padding: 0.35rem 0.25rem;
+  }
+  .toast-region {
+    bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px));
   }
 }

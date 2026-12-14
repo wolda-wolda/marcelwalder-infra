@@ -102,6 +102,7 @@ function renderTopbar() {
 function renderCornerQr() {
   if (!state || !state.showQrOverlay || state.mode === 'lobby' || !qrData.svgNode) {
     qrCorner.hidden = true;
+    document.body.classList.remove('has-qr-corner');
     return;
   }
   qrCorner.replaceChildren(
@@ -109,6 +110,7 @@ function renderCornerQr() {
     el('div', { class: 'qr-corner__url' }, qrData.url.replace(/^https?:\/\//, ''))
   );
   qrCorner.hidden = false;
+  document.body.classList.add('has-qr-corner');
 }
 
 function renderLobby() {

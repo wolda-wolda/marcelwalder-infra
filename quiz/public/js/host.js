@@ -1028,7 +1028,7 @@ function renderHostApp() {
       )
     : null;
 
-  rootEl.replaceChildren(header, switcher, tabs, body, mobileRemote);
+  rootEl.replaceChildren(...[header, switcher, tabs, body, mobileRemote].filter(Boolean));
 }
 
 document.addEventListener('keydown', (e) => {
