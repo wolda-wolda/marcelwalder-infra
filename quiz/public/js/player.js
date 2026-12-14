@@ -49,6 +49,7 @@ let localEstimateValue = null;
 let localMultiChoices = [];
 let localScaleRatings = [];
 let totalSlideDurationMs = 0;
+let wasDisconnected = false;
 
 function getStoredPlayerId() {
   let id = localStorage.getItem(LS_ID);
@@ -76,6 +77,22 @@ function resetLocalSession() {
   lastRenderKey = '';
   lastHadAnswer = false;
 }
+
+socket.on('disconnect', () => {
+  wasDisconnected = true;
+  if (state?.myPlayer) {
+    showToast('Verbindung unterbrochen – verbinde automatisch neu …', 'info');
+  }
+});
+
+socket.on('connect', () => {
+  if (wasDisconnected) {
+    wasDisconnected = false;
+    if (state?.myPlayer) {
+      showToast('Wieder verbunden – dein Spielstand ist gespeichert.', 'success');
+    }
+  }
+});
 
 socket.on('state:player', (nextState) => {
   if (!nextState.myPlayer && localStorage.getItem(LS_NAME)) {

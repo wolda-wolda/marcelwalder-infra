@@ -708,6 +708,8 @@ function buildEditorTab() {
           onClick: () => {
             emitHost('host:saveSlides', { slides: draftSlides }, 'Alle Folien live gespeichert!');
             editorDirty = false;
+            const sticky = document.getElementById('editor-sticky-save');
+            if (sticky) sticky.hidden = true;
           }
         }, editorDirty ? 'Änderungen speichern *' : 'Änderungen speichern')
       )
@@ -924,6 +926,8 @@ function buildEditorTab() {
       onClick: () => {
         emitHost('host:saveSlides', { slides: draftSlides }, 'Alle Folien live gespeichert!');
         editorDirty = false;
+        const sticky = document.getElementById('editor-sticky-save');
+        if (sticky) sticky.hidden = true;
       }
     }, 'Jetzt speichern')
   );
