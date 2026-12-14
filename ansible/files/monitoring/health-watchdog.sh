@@ -74,7 +74,22 @@ if [ "$KUMA_CODE" != "200" ] && [ "$KUMA_CODE" != "302" ]; then
     fi
 fi
 
-# 5. Prometheus node_exporter (127.0.0.1:9100/metrics)
+# 5. sh-asus-quiz HTTP backend (127.0.0.1:3002/health)
+if [ -f /opt/sh-asus-quiz/compose.yml ]; then
+    QUIZ_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3002/health || echo '000')"
+    if [ "$QUIZ_CODE" != "200" ]; then
+        docker compose -f /opt/sh-asus-quiz/compose.yml up -d >/dev/null 2>&1 || true
+        sleep 5
+        QUIZ_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:3002/health || echo '000')"
+        if [ "$QUIZ_CODE" = "200" ]; then
+            HEALED+=("sh-asus-quiz (127.0.0.1:3002) was unresponsive and automatically recovered.")
+        else
+            FAILURES+=("sh-asus-quiz (127.0.0.1:3002/health) returned HTTP ${QUIZ_CODE}.")
+        fi
+    fi
+fi
+
+# 6. Prometheus node_exporter (127.0.0.1:9100/metrics)
 METRICS_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:9100/metrics || echo '000')"
 if [ "$METRICS_CODE" != "200" ]; then
     FAILURES+=("node_exporter (127.0.0.1:9100/metrics) returned HTTP ${METRICS_CODE}.")

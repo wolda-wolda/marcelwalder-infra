@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>sh.asus – Live Quiz &amp; Feedback</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/player.css">
+</head>
+<body>
+  <div class="player-shell">
+    <header class="player-header">
+      <div class="brand-badge">
+        <span class="brand-dot">sh.asus</span>
+        <span>Vollversammlung</span>
+      </div>
+      <div id="player-scorebar" class="player-scorebar"></div>
+    </header>
+
+    <main id="player-main" class="player-main"></main>
+  </div>
+
+  <div id="player-dock" class="player-dock" hidden>
+    <div class="player-dock__inner">
+      <span id="dock-status" class="hint" style="margin:0;"></span>
+      <button type="button" id="open-qa-btn" class="btn btn--petrol btn--sm">
+        Q&amp;A / Idee einreichen (<span id="qa-badge-count" class="tabular">0</span>)
+      </button>
+    </div>
+  </div>
+
+  <dialog id="qa-drawer" closedby="any" aria-labelledby="qa-drawer-title">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;">
+      <h1 id="qa-drawer-title">Q&amp;A &amp; Ideenwand</h1>
+      <button type="button" id="close-qa-btn" class="btn btn--sm" aria-label="Dialog schließen">✕</button>
+    </div>
+    <p>Stelle eine Frage an den Vorstand oder teile einen Vorschlag fürs nächste Vereinsjahr.</p>
+
+    <form id="qa-modal-form" novalidate>
+      <div class="field">
+        <label for="qa-modal-input">Dein Beitrag</label>
+        <span id="qa-modal-hint" class="hint">Mindestens 3 und maximal 280 Zeichen.</span>
+        <textarea
+          id="qa-modal-input"
+          class="input"
+          required
+          minlength="3"
+          maxlength="280"
+          placeholder="Frage oder Vorschlag …"
+          aria-describedby="qa-modal-hint"
+          data-error="qa-modal-error"
+        ></textarea>
+        <div id="qa-modal-error" class="error-msg">
+          <span role="img" aria-label="Fehler">⚠</span> Bitte gib mindestens 3 Zeichen ein.
+        </div>
+      </div>
+
+      <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.85rem;font-size:0.92rem;">
+        <input type="checkbox" id="qa-modal-anon" checked>
+        Anonym absenden
+      </label>
+
+      <button type="submit" class="btn btn--primary btn--full">Beitrag absenden</button>
+    </form>
+
+    <div id="qa-modal-list" class="qa-list" style="max-height:40vh;overflow-y:auto;"></div>
+  </dialog>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/player.js"></script>
+</body>
+</html>

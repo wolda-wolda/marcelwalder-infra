@@ -21,6 +21,8 @@ candidates=(
     /opt/snappymail/volume
     /opt/snappymail/docker-compose.yml
     /opt/uptime-kuma/data
+    /opt/sh-asus-quiz/data
+    /opt/sh-asus-quiz/compose.yml
     /etc/letsencrypt
     /etc/nginx
     /etc/marcelwalder

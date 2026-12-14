@@ -40,6 +40,9 @@
     - role: mail_stack
       tags:
         - mail
+    - role: quiz_app
+      tags:
+        - quiz
     - role: monitoring_backups
       tags:
         - monitoring

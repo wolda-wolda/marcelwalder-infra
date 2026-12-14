@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "site/**"
+      - "quiz/**"
       - "ansible/**"
       - "!ansible/requirements.txt"
       - "!ansible/.ansible-lint"
@@ -52,10 +53,10 @@ jobs:
               per_page: 100
             });
             const relevant = files.some((f) =>
-              /^(site\/|ansible\/|\.github\/workflows\/deploy-site\.yml$|renovate\.json$)/.test(f.filename)
+              /^(site\/|quiz\/|ansible\/|\.github\/workflows\/deploy-site\.yml$|renovate\.json$)/.test(f.filename)
             );
             const runAnsible = files.some((f) =>
-              /^(ansible\/|\.github\/workflows\/deploy-site\.yml$)/.test(f.filename)
+              /^(quiz\/|ansible\/|\.github\/workflows\/deploy-site\.yml$)/.test(f.filename)
             );
             core.setOutput('run', relevant ? 'true' : 'false');
             core.setOutput('run_ansible', runAnsible ? 'true' : 'false');
@@ -73,8 +74,8 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         shell: bash
         run: |
-          if grep -rnE "fonts\.googleapis\.com|fonts\.gstatic\.com|avatars\.githubusercontent\.com" site/; then
-            echo "ERROR: External font/avatar CDN reference detected in site/"
+          if grep -rnE "fonts\.googleapis\.com|fonts\.gstatic\.com|avatars\.githubusercontent\.com|unpkg\.com|cdn\.jsdelivr\.net" site/ quiz/public/; then
+            echo "ERROR: External font/avatar/CDN reference detected in site/ or quiz/public/"
             exit 1
           fi
           if grep -rnE "<script[^>]*>[^<]" site/index.html; then
@@ -100,6 +101,11 @@ jobs:
               exit 1
             fi
           done
+          docker compose -f ansible/files/quiz/quiz-compose.yml config --quiet
+          if ! grep -Eq '^FROM\s+\S+@sha256:[a-f0-9]{64}\s*$' quiz/Dockerfile; then
+            echo "ERROR: quiz/Dockerfile must pin base image by immutable @sha256:<digest>" >&2
+            exit 1
+          fi
           echo "Compose syntax and @sha256 digest pin checks passed."
 
       - name: Validate Renovate JSON, Python scripts, and shell scripts
@@ -212,6 +218,10 @@ jobs:
                 run_harden=true
                 tags[monitoring]=1
                 tags[backups]=1
+                ;;
+              quiz/*|ansible/roles/quiz_app/*|ansible/files/quiz/*)
+                run_harden=true
+                tags[quiz]=1
                 ;;
               ansible/playbooks/harden.yml)
                 run_harden=true
@@ -378,3 +388,21 @@ jobs:
           ip_https_code=$(curl -skS -o /dev/null -w "%{http_code}" "https://${server_ip}/" || true)
           echo "Direct IP HTTPS returned HTTP $ip_https_code"
           [ "$ip_https_code" = "000" ]
+
+          quiz_health=$(curl -fsS https://quiz.marcelwalder.eu/health)
+          echo "GET https://quiz.marcelwalder.eu/health returned: $quiz_health"
+          echo "$quiz_health" | grep -q '"ok":true'
+
+          quiz_headers=$(curl -fsS -I https://quiz.marcelwalder.eu/)
+          echo "$quiz_headers" | grep -qi "^strict-transport-security:"
+          echo "$quiz_headers" | grep -qi "^content-security-policy:"
+
+          for quiz_path in "/" "/beamer" "/host"; do
+            qc=$(curl -sS -o /dev/null -w "%{http_code}" "https://quiz.marcelwalder.eu${quiz_path}")
+            echo "GET https://quiz.marcelwalder.eu${quiz_path} returned HTTP $qc"
+            [ "$qc" = "200" ]
+          done
+
+          quiz_qr=$(curl -fsS https://quiz.marcelwalder.eu/api/qr)
+          echo "$quiz_qr" | grep -q "https://quiz.marcelwalder.eu"
+          echo "Verified quiz.marcelwalder.eu QR endpoint."

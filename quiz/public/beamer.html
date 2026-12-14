@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>sh.asus – Beamer-Ansicht</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/beamer.css">
+</head>
+<body class="beamer-body">
+  <header class="beamer-topbar">
+    <div style="display:flex;align-items:center;gap:0.9rem;">
+      <div class="brand-badge">
+        <span class="brand-dot">sh.asus</span>
+        <span>Vollversammlung – Live Quiz &amp; Q&amp;A</span>
+      </div>
+      <span id="beamer-player-pill" class="pill pill--petrol tabular">0 Teilnehmende</span>
+      <span id="beamer-url-pill" class="pill" style="font-family:var(--font-mono);"></span>
+    </div>
+
+    <div class="beamer-topbar__controls">
+      <button type="button" id="sound-toggle" class="btn btn--sm">Ton: Aus</button>
+      <button type="button" id="theme-toggle" class="btn btn--sm">Bühne: Hell</button>
+      <button type="button" id="fullscreen-btn" class="btn btn--sm btn--petrol">Vollbild</button>
+    </div>
+  </header>
+
+  <main id="beamer-stage" class="beamer-stage"></main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/beamer.js"></script>
+</body>
+</html>

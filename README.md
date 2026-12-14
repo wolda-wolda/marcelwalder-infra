@@ -123,6 +123,7 @@ All production containers run under Docker Engine with JSON log rotation (`max-s
 | `mailserver` | `ghcr.io/docker-mailserver/docker-mailserver:17.0.0` (`sha256:6cd2d4db...`) | Public TCP `25`, `465`, `587`, `993` | Full mail server (`Postfix`, `Dovecot`, `Rspamd`, `ManageSieve`, internal `Fail2ban`, `MTA-STS`), `X25519MLKEM768` hybrid PQ TLS (`postfix-main.cf` + OpenSSL 3.5), outbound relay via OCI Email Delivery (`smtp.email.eu-frankfurt-1.oci.oraclecloud.com:587`), `pids_limit: 512` |
 | `snappymail` | `djmaze/snappymail:v3.1.4-1` (`sha256:13006205...`) | `127.0.0.1:8888` | Webmail UI behind `mail.marcelwalder.eu`, `mem_limit: 256m`, `pids_limit: 128`, `cap_drop: ALL` + `no-new-privileges`, `allow_admin_panel = Off` |
 | `uptime-kuma` | `louislam/uptime-kuma:2.5.12` (`sha256:8e4b6bef...`) | `127.0.0.1:3001` | Public `/status/prod` status page (`status.marcelwalder.eu`), internal admin UI over `wg0`, SQLite state (`/opt/uptime-kuma/data/kuma.db`), SMTP email alerting & `Restic Offsite Backup` Push monitor, `mem_limit: 256m` |
+| `sh-asus-quiz` | `node:22-alpine` (`sha256:2dcba0c1...`, local build) | `127.0.0.1:3002` | Real-time Socket.IO quiz, polls, word clouds & Q&A app behind `quiz.marcelwalder.eu`, `read_only: true`, `mem_limit: 256m`, `pids_limit: 128`, `cap_drop: ALL` + `no-new-privileges`, state in `/opt/sh-asus-quiz/data/state.json`, PIN in `/etc/marcelwalder/quiz.env` |
 
 ### 2. Host OS, Web Server, Security & CLI Packages (`Mail-Server`)
 

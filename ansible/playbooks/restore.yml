@@ -15,6 +15,7 @@
       - /opt/mailserver
       - /opt/snappymail
       - /opt/uptime-kuma/data
+      - /opt/sh-asus-quiz/data
       - /etc/wireguard
       - /etc/marcelwalder
 

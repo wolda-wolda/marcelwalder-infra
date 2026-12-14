@@ -1,0 +1,22 @@
+{
+  "name": "sh-asus-quiz",
+  "version": "1.0.0",
+  "description": "Interaktive Quiz-, Feedback- und Q&A-Web-App für die Vollversammlung der Südtiroler HochschülerInnenschaft (sh.asus)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/integration.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

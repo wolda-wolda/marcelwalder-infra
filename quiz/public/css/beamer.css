@@ -1,0 +1,298 @@
+.beamer-body {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.beamer-body.is-dark {
+  --bg: #111315;
+  --surface: #1B1F24;
+  --surface-muted: #262B32;
+  --ink: #F8FAFC;
+  --ink-muted: #94A3B8;
+  --border: #2F3640;
+  --border-strong: #475569;
+  --crimson-soft: rgba(200, 30, 43, 0.22);
+  --petrol-soft: rgba(27, 94, 90, 0.28);
+  --success-soft: rgba(22, 101, 52, 0.28);
+}
+
+.beamer-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 2rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.beamer-topbar__controls {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.beamer-stage {
+  flex: 1;
+  width: 100%;
+  max-width: 1380px;
+  margin: 0 auto;
+  padding: 2rem 2.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1.5rem;
+}
+
+/* Lobby Layout */
+.lobby-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+  gap: 2.5rem;
+  align-items: center;
+}
+
+@media (max-width: 900px) {
+  .lobby-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.qr-card {
+  background: #FFFFFF;
+  color: #141414;
+  border: 2px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  text-align: center;
+  box-shadow: var(--shadow-md);
+}
+
+.qr-svg-wrap svg {
+  width: 100%;
+  max-width: 260px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.qr-url {
+  margin-top: 0.85rem;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  font-weight: 700;
+  word-break: break-all;
+  color: var(--crimson);
+}
+
+.roster-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 1rem;
+}
+
+.roster-chip {
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+/* Stage Slide Header */
+.stage-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1.5rem;
+}
+
+.stage-title {
+  margin: 0.4rem 0 0;
+  font-size: clamp(1.9rem, 3.3vw, 3rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.stage-subtitle {
+  margin: 0.5rem 0 0;
+  font-size: 1.25rem;
+  color: var(--ink-muted);
+}
+
+.stage-timer {
+  flex: 0 0 auto;
+  min-width: 112px;
+  text-align: center;
+  padding: 0.8rem 1.1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 2px solid var(--crimson);
+}
+
+.stage-timer__num {
+  font-size: 2.3rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--crimson);
+}
+
+/* Bars for Poll / Quiz / Ranking */
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.bar-row {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.95rem 1.25rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.bar-row.is-correct {
+  border-color: var(--success);
+  box-shadow: 0 0 0 2px rgba(22, 101, 52, 0.18);
+}
+
+.bar-row.is-dim {
+  opacity: 0.58;
+}
+
+.bar-row__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  opacity: 0.18;
+  transition: width 320ms ease;
+}
+
+.bar-row__content {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+/* Word Cloud Stage */
+.cloud-stage {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 2.25rem;
+  min-height: 360px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.9rem 1.4rem;
+}
+
+.cloud-word {
+  font-weight: 800;
+  line-height: 1.1;
+  transition: transform 200ms ease;
+}
+
+/* Estimate Stage */
+.estimate-stage-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.stat-tile {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.35rem;
+  text-align: center;
+}
+
+.stat-tile__val {
+  font-size: 2.5rem;
+  font-weight: 800;
+  color: var(--crimson);
+}
+
+/* Q&A Grid */
+.qa-stage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 1rem;
+}
+
+.qa-stage-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.qa-stage-card.is-pinned {
+  border: 2px solid var(--ochre);
+}
+
+.qa-stage-card.is-answered {
+  opacity: 0.65;
+}
+
+/* Leaderboard & Podium */
+.podium-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: end;
+  margin-top: 1rem;
+}
+
+.podium-step {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem 1rem;
+  text-align: center;
+}
+
+.podium-step--1 {
+  border-color: #D97706;
+  min-height: 250px;
+}
+
+.podium-step--2 {
+  min-height: 205px;
+}
+
+.podium-step--3 {
+  min-height: 175px;
+}
+
+.lb-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.lb-table th, .lb-table td {
+  padding: 0.85rem 1.15rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.15rem;
+}

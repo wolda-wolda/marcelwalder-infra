@@ -42,6 +42,14 @@
         cert_domains:
           - status.marcelwalder.eu
         site_file: status.marcelwalder.eu
+      - domain: quiz.marcelwalder.eu
+        server_names: "quiz.marcelwalder.eu"
+        webroot: /var/www/certbot-quiz
+        cert_name: quiz.marcelwalder.eu
+        live_dir: quiz.marcelwalder.eu
+        cert_domains:
+          - quiz.marcelwalder.eu
+        site_file: quiz.marcelwalder.eu
 
   tasks:
     - name: Ensure target web root directory exists
@@ -76,6 +84,7 @@
         - /etc/nginx/sites-enabled
         - /etc/nginx/snippets
         - /etc/nginx/geo
+        - /var/www/certbot-quiz
         - /var/www/certbot-status
         - /var/www/internal/goaccess
         - /var/www/mail
@@ -286,6 +295,24 @@
       ansible.builtin.file:
         src: /etc/nginx/sites-available/status.marcelwalder.eu
         dest: /etc/nginx/sites-enabled/status.marcelwalder.eu
+        state: link
+      notify: Validate and reload nginx
+
+    - name: Install quiz.marcelwalder.eu Nginx reverse-proxy virtual host config
+      become: true
+      ansible.builtin.copy:
+        src: "{{ (playbook_dir | dirname) }}/files/nginx/quiz.marcelwalder.eu.conf"
+        dest: /etc/nginx/sites-available/quiz.marcelwalder.eu
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Validate and reload nginx
+
+    - name: Ensure quiz.marcelwalder.eu Nginx site is enabled
+      become: true
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/quiz.marcelwalder.eu
+        dest: /etc/nginx/sites-enabled/quiz.marcelwalder.eu
         state: link
       notify: Validate and reload nginx
 

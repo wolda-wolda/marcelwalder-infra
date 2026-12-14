@@ -1,0 +1,83 @@
+---
+- name: Ensure sh-asus-quiz directories exist with least-privilege permissions
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /opt/sh-asus-quiz, owner: root, group: root, mode: "0755" }
+    - { path: /opt/sh-asus-quiz/app, owner: root, group: root, mode: "0755" }
+    - { path: /opt/sh-asus-quiz/data, owner: "1000", group: "1000", mode: "0750" }
+    - { path: /etc/marcelwalder, owner: root, group: root, mode: "0700" }
+
+- name: Generate strong random host PIN in /etc/marcelwalder/quiz.env on first deploy
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    python3 - <<'PY'
+    import os, secrets, string
+    alphabet = string.ascii_uppercase + string.digits
+    pin = "".join(secrets.choice(alphabet) for _ in range(10))
+    fd = os.open("/etc/marcelwalder/quiz.env", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(f"HOST_PIN={pin}\nPUBLIC_URL=https://quiz.marcelwalder.eu\n")
+    PY
+  args:
+    executable: /bin/bash
+    creates: /etc/marcelwalder/quiz.env
+  no_log: true
+
+- name: Ensure /etc/marcelwalder/quiz.env retains strict 0600 permissions
+  ansible.builtin.file:
+    path: /etc/marcelwalder/quiz.env
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Sync sh-asus-quiz application source to /opt/sh-asus-quiz/app
+  ansible.posix.synchronize:
+    src: "{{ playbook_dir | dirname | dirname }}/quiz/"
+    dest: /opt/sh-asus-quiz/app/
+    delete: true
+    recursive: true
+    rsync_path: "sudo rsync"
+    rsync_opts:
+      - "--exclude=node_modules/"
+      - "--exclude=data/state.json*"
+      - "--exclude=test/"
+      - "--chown=root:root"
+      - "--chmod=D755,F644"
+  register: quiz_app_source_sync
+
+- name: Install sh-asus-quiz Docker Compose manifest
+  ansible.builtin.copy:
+    src: "{{ (playbook_dir | dirname) }}/files/quiz/quiz-compose.yml"
+    dest: /opt/sh-asus-quiz/compose.yml
+    owner: root
+    group: root
+    mode: "0644"
+  register: quiz_app_compose_copy
+
+- name: Build sh-asus-quiz Docker image when source or compose changes
+  ansible.builtin.command: docker compose -f /opt/sh-asus-quiz/compose.yml build
+  when: quiz_app_source_sync.changed or quiz_app_compose_copy.changed
+  changed_when: true
+
+- name: Ensure sh-asus-quiz container is running
+  ansible.builtin.command: docker compose -f /opt/sh-asus-quiz/compose.yml up -d --remove-orphans
+  register: quiz_app_compose_up
+  changed_when: >-
+    'Started' in quiz_app_compose_up.stderr
+    or 'Created' in quiz_app_compose_up.stderr
+    or 'Recreated' in quiz_app_compose_up.stderr
+
+- name: Wait for sh-asus-quiz HTTP health endpoint on localhost:3002
+  ansible.builtin.uri:
+    url: http://127.0.0.1:3002/health
+    status_code: [200]
+  register: quiz_app_health
+  retries: 20
+  delay: 3
+  until: quiz_app_health.status is defined and quiz_app_health.status == 200

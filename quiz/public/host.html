@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>sh.asus – Host &amp; Editor</title>
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/host.css">
+</head>
+<body>
+  <div id="host-root" class="host-shell"></div>
+
+  <dialog id="import-dialog" closedby="any" aria-labelledby="import-dialog-title">
+    <h1 id="import-dialog-title">Folien-Deck als JSON importieren</h1>
+    <p>Füge ein zuvor exportiertes JSON-Folienarray ein, um das aktuelle Deck zu ersetzen.</p>
+    <form id="import-form" novalidate>
+      <div class="field">
+        <label for="import-json-input">JSON-Inhalt</label>
+        <span id="import-json-hint" class="hint">Muss ein gültiges JSON-Array mit Folien sein.</span>
+        <textarea
+          id="import-json-input"
+          class="input"
+          required
+          minlength="10"
+          rows="8"
+          aria-describedby="import-json-hint"
+          data-error="import-json-error"
+        ></textarea>
+        <div id="import-json-error" class="error-msg">
+          <span role="img" aria-label="Fehler">⚠</span> Bitte füge gültiges JSON ein.
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="import-cancel-btn" class="btn" autofocus>Abbrechen</button>
+        <button type="submit" class="btn btn--primary">Importieren</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/js/host.js"></script>
+</body>
+</html>
