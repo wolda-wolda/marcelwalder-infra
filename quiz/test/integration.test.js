@@ -108,8 +108,8 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.equal((await emitAck(p1, 'qa:submit', { text: 'Unjoined QA?', anonymous: true })).ok, false);
   assert.equal((await emitAck(p1, 'player:reaction', { emoji: '🔥' })).ok, false);
 
-  assert.equal((await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck', joinCode: liveCode })).ok, true);
-  assert.equal((await emitAck(p2, 'player:join', { playerId: 'p2-id', name: 'Lukas', branch: 'Wien', joinCode: liveCode })).ok, true);
+  assert.equal((await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', joinCode: liveCode })).ok, true);
+  assert.equal((await emitAck(p2, 'player:join', { playerId: 'p2-id', name: 'Lukas', joinCode: liveCode })).ok, true);
 
   // 3. Quiz slide + anti-cheat + reveal
   const quizWait = waitForEvent(p1, 'state:player', (s) => s.mode === 'slide' && s.slide?.type === 'quiz');
@@ -218,7 +218,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   // Connect on / without ?q= and join parallel quiz using only its 6-digit joinCode
   const pRoom2 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p-r2' }, transports: ['websocket'] });
   await waitForEvent(pRoom2, 'state:player');
-  const joinedR2 = await emitAck(pRoom2, 'player:join', { playerId: 'p-r2', name: 'Clara', branch: 'Graz', joinCode: room2Code });
+  const joinedR2 = await emitAck(pRoom2, 'player:join', { playerId: 'p-r2', name: 'Clara', joinCode: room2Code });
   assert.equal(joinedR2.ok, true);
   assert.equal(joinedR2.quizSlug, 'sommerfest-pubquiz');
   assert.equal(joinedR2.isLive, false);
@@ -306,7 +306,7 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   const pKick = ioClient(baseUrl, { auth: { role: 'player', playerId: 'kick-p1' }, transports: ['websocket'] });
   clients.push(pKick);
   await waitForEvent(pKick, 'state:player');
-  const joinKick = await emitAck(pKick, 'player:join', { playerId: 'kick-p1', name: 'KickMe', branch: 'Graz', joinCode: matrixCode });
+  const joinKick = await emitAck(pKick, 'player:join', { playerId: 'kick-p1', name: 'KickMe', joinCode: matrixCode });
   assert.equal(joinKick.ok, true);
   pKick.disconnect();
 
@@ -322,7 +322,7 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   const pStay = ioClient(baseUrl, { auth: { role: 'player', playerId: 'stay-p1' }, transports: ['websocket'] });
   clients.push(pStay);
   await waitForEvent(pStay, 'state:player');
-  await emitAck(pStay, 'player:join', { playerId: 'stay-p1', name: 'StayUser', branch: 'Wien', joinCode: matrixCode });
+  await emitAck(pStay, 'player:join', { playerId: 'stay-p1', name: 'StayUser', joinCode: matrixCode });
   await emitAck(host, 'host:toggleOption', { option: 'joinLocked', value: true });
   pStay.disconnect();
 

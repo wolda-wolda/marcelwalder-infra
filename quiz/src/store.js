@@ -714,7 +714,7 @@ export class QuizStore {
     if (!cleanName || cleanName.length < 2) {
       throw new Error('Bitte gib einen Namen mit mindestens 2 Zeichen ein.');
     }
-    const cleanBranch = VALID_BRANCHES.has(branch) ? branch : 'Sonstige';
+    const cleanBranch = '';
     const now = Date.now();
     if (existing) {
       existing.name = cleanName;
@@ -1588,10 +1588,10 @@ export class QuizStore {
     if (!lb.length) {
       lines.push('_Noch keine Teilnehmenden._', '');
     } else {
-      lines.push('| Platz | Name | Außenstelle | Punkte | Richtige |');
-      lines.push('| ---: | :--- | :--- | ---: | ---: |');
+      lines.push('| Platz | Name | Punkte | Richtige |');
+      lines.push('| ---: | :--- | ---: | ---: |');
       for (const row of lb) {
-        lines.push(`| ${row.rank} | ${row.name} | ${row.branch} | ${row.score} | ${row.correctCount} |`);
+        lines.push(`| ${row.rank} | ${row.name} | ${row.score} | ${row.correctCount} |`);
       }
       lines.push('');
     }
@@ -1606,7 +1606,7 @@ export class QuizStore {
       for (const q of qaSorted) {
         const status = q.answered ? ' ✅ Beantwortet' : '';
         const pin = q.pinned ? ' 📌' : '';
-        lines.push(`- **[${q.upvotes.length} Upvotes]**${pin}${status} ${q.text} _(${q.author}${q.branch ? `, ${q.branch}` : ''})_`);
+        lines.push(`- **[${q.upvotes.length} Upvotes]**${pin}${status} ${q.text} _(${q.author})_`);
       }
       lines.push('');
     }
@@ -1636,7 +1636,7 @@ export class QuizStore {
         }
       } else if (slide.type === 'open') {
         for (const e of agg.entries) {
-          lines.push(`  - „${e.text}“ _(${e.author}${e.branch ? `, ${e.branch}` : ''})_`);
+          lines.push(`  - „${e.text}“ _(${e.author})_`);
         }
       }
       lines.push('');
@@ -1653,15 +1653,15 @@ export class QuizStore {
       return `"${neutralized.replace(/"/g, '""')}"`;
     };
     const rows = [
-      ['Kategorie', 'Titel / Frage', 'Autor / Außenstelle', 'Antwort / Inhalt', 'Stimmen / Punkte / Status'].map(esc).join(';')
+      ['Kategorie', 'Titel / Frage', 'Autor', 'Antwort / Inhalt', 'Stimmen / Punkte / Status'].map(esc).join(';')
     ];
 
     for (const row of this.getLeaderboard(quiz)) {
-      rows.push(['Rangliste', `Platz ${row.rank}`, `${row.name} (${row.branch})`, `${row.correctCount} richtige`, `${row.score} Punkte`].map(esc).join(';'));
+      rows.push(['Rangliste', `Platz ${row.rank}`, row.name, `${row.correctCount} richtige`, `${row.score} Punkte`].map(esc).join(';'));
     }
 
     for (const q of quiz.qaItems.filter((item) => !item.hidden)) {
-      rows.push(['Q&A / Idee', q.answered ? 'Beantwortet' : 'Offen', `${q.author}${q.branch ? ` (${q.branch})` : ''}`, q.text, `${q.upvotes.length} Upvotes`].map(esc).join(';'));
+      rows.push(['Q&A / Idee', q.answered ? 'Beantwortet' : 'Offen', q.author, q.text, `${q.upvotes.length} Upvotes`].map(esc).join(';'));
     }
 
     for (const slide of quiz.slides) {
@@ -1684,7 +1684,7 @@ export class QuizStore {
         }
       } else if (slide.type === 'open') {
         for (const e of agg.entries) {
-          rows.push(['OPEN', slide.title, `${e.author} (${e.branch})`, e.text, '-'].map(esc).join(';'));
+          rows.push(['OPEN', slide.title, e.author, e.text, '-'].map(esc).join(';'));
         }
       } else if (slide.type === 'estimate') {
         rows.push(['ESTIMATE', slide.title, '-', `Ziel: ${slide.correctValue} ${slide.unit}`, `Schnitt: ${agg.avg ?? '-'} / Median: ${agg.median ?? '-'}`].map(esc).join(';'));

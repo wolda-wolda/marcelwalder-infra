@@ -118,7 +118,7 @@ function renderLobby() {
   }
 
   const chips = (state.playersList || []).map((p) =>
-    el('span', { class: 'roster-chip' }, `${p.name} · ${p.branch}`)
+    el('span', { class: 'roster-chip' }, p.name)
   );
 
   return el('section', { class: 'lobby-grid stage-enter' },
@@ -378,7 +378,7 @@ function renderSlideStage(slide) {
               style: { borderLeftColor: TILE_COLORS[idx % TILE_COLORS.length] }
             },
               el('p', { style: { margin: '0 0 0.5rem' } }, e.text),
-              el('span', { class: 'hint', style: { margin: 0 } }, `${e.author}${e.branch ? ` · ${e.branch}` : ''}`)
+              el('span', { class: 'hint', style: { margin: 0 } }, e.author)
             )
           )
         )
@@ -392,9 +392,7 @@ function renderSlideStage(slide) {
               class: `qa-stage-card ${item.pinned ? 'is-pinned' : ''} ${item.answered ? 'is-answered' : ''}`
             },
               el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' } },
-                el('span', { class: 'hint', style: { margin: 0 } },
-                  `${item.author}${item.branch ? ` · ${item.branch}` : ''}`
-                ),
+                el('span', { class: 'hint', style: { margin: 0 } }, item.author),
                 el('span', { class: 'pill pill--crimson tabular' }, `▲ ${item.upvoteCount}`)
               ),
               el('p', { style: { margin: 0, fontSize: '1.2rem', fontWeight: 600 } }, item.text),
@@ -425,7 +423,6 @@ function renderLeaderboardOrPodium() {
           return el('div', { class: `podium-step podium-step--${place}` },
             el('div', { style: { fontSize: '2rem' } }, place === 1 ? '🥇' : (place === 2 ? '🥈' : '🥉')),
             el('h2', { style: { margin: '0.4rem 0 0.2rem', fontSize: '1.4rem' } }, row ? row.name : '–'),
-            row ? el('p', { class: 'hint' }, row.branch) : null,
             row ? el('div', { class: 'pill pill--crimson tabular', style: { marginTop: '0.5rem' } }, `${row.score} Pkt.`) : null
           );
         })
@@ -437,7 +434,6 @@ function renderLeaderboardOrPodium() {
       el('tr', {},
         el('th', {}, 'Platz'),
         el('th', {}, 'Name'),
-        el('th', {}, 'Außenstelle'),
         el('th', {}, 'Richtige'),
         el('th', {}, 'Punkte')
       )
@@ -448,12 +444,11 @@ function renderLeaderboardOrPodium() {
             el('tr', {},
               el('td', { class: 'tabular' }, `${r.rank}.`),
               el('td', { style: { fontWeight: 700 } }, r.name),
-              el('td', {}, r.branch),
               el('td', { class: 'tabular' }, String(r.correctCount)),
               el('td', { class: 'tabular', style: { fontWeight: 800, color: 'var(--crimson)' } }, String(r.score))
             )
           )
-        : [el('tr', {}, el('td', { colspan: 5 }, 'Noch keine Ergebnisse vorhanden.'))])
+        : [el('tr', {}, el('td', { colspan: 4 }, 'Noch keine Ergebnisse vorhanden.'))])
     )
   );
 

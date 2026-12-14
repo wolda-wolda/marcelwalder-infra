@@ -424,7 +424,7 @@ function buildLiveTab() {
           ...state.qaItems.map((q) =>
             el('div', { class: 'editor-card', style: { marginBottom: 0, opacity: q.hidden ? 0.55 : 1 } },
               el('div', { style: { display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' } },
-                el('strong', {}, `${q.author}${q.branch ? ` (${q.branch})` : ''} · ▲ ${q.upvoteCount}`),
+                el('strong', {}, `${q.author} · ▲ ${q.upvoteCount}`),
                 el('div', { style: { display: 'flex', gap: '0.35rem', flexWrap: 'wrap' } },
                   el('button', {
                     type: 'button',
@@ -488,7 +488,7 @@ function buildLiveTab() {
             el('div', { class: 'roster-row' },
               el('span', { class: 'roster-row__name' },
                 el('span', { class: `live-dot ${p.connected ? 'is-online' : ''}`, title: p.connected ? 'Verbunden' : 'Getrennt' }),
-                el('span', {}, `${p.rank}. ${p.name} (${p.branch}) · ${p.score} Pkt.`)
+                el('span', {}, `${p.rank}. ${p.name} · ${p.score} Pkt.`)
               ),
               el('button', {
                 type: 'button',

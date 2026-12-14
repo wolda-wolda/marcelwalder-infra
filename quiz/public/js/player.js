@@ -10,7 +10,6 @@ import {
   initFormValidation
 } from './ui.js';
 
-const BRANCHES = ['Innsbruck', 'Wien', 'Graz', 'Salzburg', 'Bologna', 'BBB', 'Sonstige'];
 const REACTIONS = ['👏', '❤️', '🔥', '👍', '😂'];
 
 const params = new URLSearchParams(window.location.search);
@@ -19,7 +18,6 @@ const storageScope = quizSlug || 'live';
 
 const LS_ID = `shasus_player_id_${storageScope}`;
 const LS_NAME = `shasus_player_name_${storageScope}`;
-const LS_BRANCH = `shasus_player_branch_${storageScope}`;
 
 const mainEl = document.getElementById('player-main');
 const quizTitleEl = document.getElementById('player-quiz-title');
@@ -72,7 +70,7 @@ const socket = io({
 function resetLocalSession() {
   localStorage.removeItem(LS_NAME);
   localStorage.removeItem(LS_ID);
-  localStorage.removeItem(LS_BRANCH);
+  localStorage.removeItem(`shasus_player_branch_${storageScope}`);
   socket.auth.playerId = getStoredPlayerId();
   lastRenderKey = '';
   lastHadAnswer = false;
@@ -163,7 +161,7 @@ function renderHeaderAndDock() {
   }
 
   scorebarEl.append(
-    el('span', { class: 'pill' }, `${state.myPlayer.name} (${state.myPlayer.branch})`),
+    el('span', { class: 'pill' }, state.myPlayer.name),
     el('span', { class: 'pill pill--crimson tabular' }, `${state.myPlayer.score} Pkt.`),
     state.myPlayer.rank
       ? el('span', { class: 'pill pill--petrol tabular' }, `Platz ${state.myPlayer.rank}`)
@@ -202,7 +200,6 @@ function renderHeaderAndDock() {
 
 function renderJoinForm() {
   const savedName = localStorage.getItem(LS_NAME) || '';
-  const savedBranch = localStorage.getItem(LS_BRANCH) || 'Innsbruck';
 
   const codeInput = el('input', {
     id: 'join-code',
@@ -238,12 +235,6 @@ function renderJoinForm() {
     'data-error': 'join-name-error'
   });
 
-  const branchSelect = el('select', {
-    id: 'join-branch',
-    class: 'input',
-    required: true
-  }, ...BRANCHES.map((b) => el('option', { value: b, selected: b === savedBranch }, b)));
-
   const form = el('form', { novalidate: true },
     el('div', { class: 'field' },
       el('label', { for: 'join-code' }, '6-stelliger Raum-Code'),
@@ -263,10 +254,6 @@ function renderJoinForm() {
         ' Bitte gib mindestens 2 Zeichen ein.'
       )
     ),
-    el('div', { class: 'field' },
-      el('label', { for: 'join-branch' }, 'Deine Außenstelle / Uni-Stadt'),
-      branchSelect
-    ),
     state.joinLocked
       ? el('p', { class: 'pill pill--ochre', style: { marginBottom: '0.85rem' } },
           '⏸ Der Beitritt wurde von der Moderation kurzzeitig pausiert.'
@@ -285,15 +272,12 @@ function renderJoinForm() {
     codeInput.setCustomValidity(rawCode.length === 6 ? '' : 'Bitte gib genau 6 Ziffern ein.');
     if (!form.reportValidity()) return;
     const name = nameInput.value.trim();
-    const branch = branchSelect.value;
     const pid = getStoredPlayerId();
     socket.auth.playerId = pid;
     localStorage.setItem(LS_NAME, name);
-    localStorage.setItem(LS_BRANCH, branch);
     socket.emit('player:join', {
       playerId: pid,
       name,
-      branch,
       joinCode: rawCode
     }, (res) => {
       if (!res?.ok) {
@@ -304,7 +288,6 @@ function renderJoinForm() {
       if (!res.isLive && res.quizSlug && res.quizSlug !== quizSlug) {
         localStorage.setItem(`shasus_player_id_${res.quizSlug}`, pid);
         localStorage.setItem(`shasus_player_name_${res.quizSlug}`, name);
-        localStorage.setItem(`shasus_player_branch_${res.quizSlug}`, branch);
         window.location.replace(`/?q=${encodeURIComponent(res.quizSlug)}`);
         return;
       }
@@ -360,9 +343,7 @@ function renderQaListInto(container) {
           el('div', { style: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.35rem' } },
             item.pinned ? el('span', { class: 'pill pill--ochre' }, '📌 Angepinnt') : null,
             item.answered ? el('span', { class: 'pill pill--petrol' }, '✅ Beantwortet') : null,
-            el('span', { class: 'hint', style: { margin: 0 } },
-              `${item.author}${item.branch ? ` · ${item.branch}` : ''}`
-            )
+            el('span', { class: 'hint', style: { margin: 0 } }, item.author)
           ),
           el('p', { style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, item.text)
         ),
@@ -945,7 +926,7 @@ function renderMain() {
         el('div', { class: 'answer-grid', style: { marginTop: '1rem' } },
           ...(state.topLeaderboard || []).map((row) =>
             el('div', { class: 'qa-card' },
-              el('strong', {}, `${row.rank}. ${row.name} (${row.branch})`),
+              el('strong', {}, `${row.rank}. ${row.name}`),
               el('span', { class: 'pill pill--crimson tabular' }, `${row.score} Pkt.`)
             )
           )
