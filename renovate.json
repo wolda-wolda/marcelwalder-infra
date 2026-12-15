@@ -12,6 +12,11 @@
     "before 6am on monday"
   ],
   "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "automerge": true
+  },
   "internalChecksFilter": "strict",
   "platformAutomerge": true,
   "automergeType": "pr",
@@ -136,6 +141,44 @@
         "digest"
       ],
       "groupName": "Ansible",
+      "automerge": true
+    },
+    {
+      "description": "Group and automerge Dockerfile patch and digest updates",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "pinDigest",
+        "digest"
+      ],
+      "groupName": "Dockerfile base images",
+      "automerge": true
+    },
+    {
+      "description": "Require manual review for minor and major Dockerfile base image updates",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "major"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Group and automerge non-major Quiz npm dependency updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "pin",
+        "digest"
+      ],
+      "groupName": "Quiz npm dependencies",
       "automerge": true
     },
     {
