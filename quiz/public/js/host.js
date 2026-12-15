@@ -84,14 +84,12 @@ function renderLogin() {
     required: true,
     minlength: 2,
     placeholder: 'Moderations-PIN eingeben',
-    'aria-describedby': 'host-pin-hint',
     'data-error': 'host-pin-error'
   });
 
   const form = el('form', { novalidate: true },
     el('div', { class: 'field' },
       el('label', { for: 'host-pin-input' }, 'Moderations-PIN'),
-      el('span', { id: 'host-pin-hint', class: 'hint' }, 'Gesichert über /etc/marcelwalder/quiz.env (lokal Standard: 1955).'),
       pinInput,
       el('div', { id: 'host-pin-error', class: 'error-msg' },
         el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
@@ -1157,7 +1155,7 @@ function buildExportAndSystemTab() {
     el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.85rem' } },
       el('div', {},
         el('h2', { style: { margin: 0 } }, 'Server-Auslastung & Speicher (Live)'),
-        el('p', { class: 'hint', style: { margin: '0.2rem 0 0' } }, 'Persistente SQLite-WAL-Datenbank im Docker-Volume (/app/data/quiz.db).')
+        el('p', { class: 'hint', style: { margin: '0.2rem 0 0' } }, 'Persistenter Speicher & laufende Systemwerte.')
       ),
       el('button', {
         type: 'button',
@@ -1173,7 +1171,7 @@ function buildExportAndSystemTab() {
     ),
     el('div', { class: 'metric-grid' },
       el('div', { class: 'metric-card' },
-        el('div', { class: 'hint' }, 'CPU-Auslastung (Container)'),
+        el('div', { class: 'hint' }, 'CPU-Auslastung'),
         el('div', { class: 'metric-card__val tabular' }, `${m.cpuPercent ?? 0} %`)
       ),
       el('div', { class: 'metric-card' },
@@ -1193,7 +1191,7 @@ function buildExportAndSystemTab() {
         )
       ),
       el('div', { class: 'metric-card' },
-        el('div', { class: 'hint' }, 'SQLite WAL-Datenbankgröße'),
+        el('div', { class: 'hint' }, 'Datenbankgröße'),
         el('div', { class: 'metric-card__val tabular' }, `${m.dbSizeKb ?? 0} KB`)
       )
     )

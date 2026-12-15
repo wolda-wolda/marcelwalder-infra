@@ -54,15 +54,24 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.ok, true);
-  assert.equal(health.slides, 15);
-  assert.equal(health.quizzes, 1);
+  assert.equal(health.players, undefined);
+  assert.equal(health.slides, undefined);
+  assert.equal(health.quizzes, undefined);
+  assert.equal(health.activeSessions, undefined);
+
+  const hostInitRes = await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } });
+  assert.equal(hostInitRes.status, 200);
+  const hostInit = await hostInitRes.json();
+  assert.equal(hostInit.slides.length, 15);
+  assert.equal(hostInit.quizzes.length, 1);
 
   const qrRes = await fetch(`${baseUrl}/api/qr`);
   assert.equal(qrRes.headers.get('x-powered-by'), null);
   const qr = await qrRes.json();
   assert.equal(qr.url, 'https://quiz.sh.example');
   assert.equal(qr.joinCode, undefined);
-  assert.match(qr.svg, /<svg/);
+  assert.match(qr.svg, /<svg[^>]+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+  assert.match(qr.svg, /<path/);
 
   const slugRoomRes = await fetch(`${baseUrl}/api/room/sh-asus-vv`);
   assert.equal(slugRoomRes.status, 404);
@@ -208,7 +217,9 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.match(hostStateNow.joinCode, /^\d{6}$/);
   const roomLookup = await (await fetch(`${baseUrl}/api/room/${hostStateNow.joinCode}`)).json();
   assert.equal(roomLookup.ok, true);
-  assert.equal(roomLookup.quizId, hostStateNow.quizId);
+  assert.equal(roomLookup.title, hostStateNow.quizTitle);
+  assert.equal(roomLookup.quizId, undefined);
+  assert.equal(roomLookup.slug, undefined);
 
   const regen = await emitAck(host, 'host:regenerateCode', {});
   assert.equal(regen.ok, true);
@@ -284,8 +295,10 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   baseUrl = `http://127.0.0.1:${port}`;
 
   const h2 = await (await fetch(`${baseUrl}/health`)).json();
-  assert.equal(h2.quizzes, 2);
-  assert.equal(h2.players, 1);
+  assert.equal(h2.ok, true);
+  const persistedState = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.equal(persistedState.quizzes.length, 2);
+  assert.equal(persistedState.playerCount, 1);
 
   const mdText = await (await fetch(`${baseUrl}/api/host/export.md`, { headers: { 'x-host-pin': '2026' } })).text();
   assert.match(mdText, /Anna/);
@@ -304,13 +317,13 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const cleared = await emitAck(host2, 'host:clearAllPlayers', {});
   assert.equal(cleared.ok, true);
   await pResetWait;
-  const hAfterClear = await (await fetch(`${baseUrl}/health`)).json();
-  assert.equal(hAfterClear.players, 0);
+  const hAfterClear = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.equal(hAfterClear.playerCount, 0);
   pCheck.disconnect();
 
   await emitAck(host2, 'host:deleteQuiz', { quizId: created.quizId });
-  const hAfterDel = await (await fetch(`${baseUrl}/health`)).json();
-  assert.equal(hAfterDel.quizzes, 1);
+  const hAfterDel = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.equal(hAfterDel.quizzes.length, 1);
 
   host2.disconnect();
   srv2.store.dispose();

@@ -6,7 +6,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { Server as SocketIOServer } from 'socket.io';
-import QRCode from 'qrcode';
+import { renderSVG } from 'uqr';
 import { QuizStore } from './store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,9 +53,12 @@ export function resolveJoinUrl(req, publicUrlOverride = process.env.PUBLIC_URL) 
 
 export async function createAppServer({
   dataDir = process.env.DATA_DIR || path.resolve(__dirname, '../data'),
-  hostPin = process.env.HOST_PIN || '1955',
+  hostPin = process.env.HOST_PIN ?? (process.env.NODE_ENV === 'production' ? '' : '1955'),
   publicUrl = process.env.PUBLIC_URL || ''
 } = {}) {
+  if (process.env.NODE_ENV === 'production' && !String(hostPin).trim()) {
+    throw new Error('HOST_PIN environment variable must be set in production.');
+  }
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -245,40 +248,40 @@ export async function createAppServer({
 
   // Public API
   app.get('/health', (_req, res) => {
-    const primary = store.getPrimaryQuiz();
-    res.json({
-      ok: true,
-      activeSessions: store.getActiveQuizzes().length,
-      players: primary ? Object.keys(primary.players).length : 0,
-      slides: primary ? primary.slides.length : 0,
-      quizzes: store.quizzes.size
-    });
+    res.json({ ok: true });
   });
 
-  app.get('/api/qr', async (req, res) => {
+  app.get('/api/qr', (req, res) => {
     try {
       const url = resolveJoinUrl(req, publicUrl);
-      const svg = await QRCode.toString(url, {
-        type: 'svg',
-        margin: 1,
-        color: { dark: '#141414', light: '#0000' }
+      const svg = renderSVG(url, {
+        ecc: 'M',
+        border: 1,
+        whiteColor: 'transparent',
+        blackColor: '#141414'
       });
       res.json({ url, svg });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      console.error('QR generation failed:', err);
+      res.status(500).json({ error: 'QR-Code konnte nicht erzeugt werden.' });
     }
   });
 
   app.get('/api/room/:code', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    if (isAuthRateLimited(ip)) {
+      return res.status(429).json({ ok: false, error: 'Zu viele Fehlversuche. Bitte kurz warten.' });
+    }
     const cleanCode = String(req.params.code || '').replace(/\s+/g, '');
     const quiz = store.resolveQuizByCode(cleanCode);
     if (!quiz || !quiz.isLive) {
+      recordAuthFailure(ip);
       return res.status(404).json({ ok: false, error: 'Kein aktives Quiz mit diesem Code gefunden.' });
     }
+    clearAuthFailure(ip);
     return res.json({
       ok: true,
-      quizId: quiz.id,
-      slug: quiz.slug,
       title: quiz.title,
       joinCode: quiz.joinCode,
       isLive: quiz.isLive
