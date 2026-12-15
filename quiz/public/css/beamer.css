@@ -9,16 +9,22 @@
 }
 
 .beamer-body.is-dark {
-  --bg: #111315;
-  --surface: #1B1F24;
-  --surface-muted: #262B32;
+  --bg: #0B1120;
+  --surface: #111827;
+  --surface-muted: #1E293B;
   --ink: #F8FAFC;
   --ink-muted: #94A3B8;
-  --border: #2F3640;
+  --border: #273549;
   --border-strong: #475569;
-  --crimson-soft: rgba(200, 30, 43, 0.22);
-  --petrol-soft: rgba(27, 94, 90, 0.28);
-  --success-soft: rgba(22, 101, 52, 0.28);
+  --accent: #6366F1;
+  --accent-hover: #4F46E5;
+  --accent-soft: rgba(99, 102, 241, 0.22);
+  --accent-border: rgba(129, 140, 248, 0.35);
+  --teal: #14B8A6;
+  --teal-hover: #0D9488;
+  --teal-soft: rgba(20, 184, 166, 0.22);
+  --teal-border: rgba(45, 212, 191, 0.35);
+  --success-soft: rgba(21, 128, 61, 0.28);
 }
 
 .beamer-topbar {
@@ -106,9 +112,14 @@
 }
 
 .beamer-body.is-dark .qr-code-banner {
-  background: #F3EFE7;
-  border-color: #C9C1B3;
-  color: #141414;
+  background: #F1F5F9;
+  border-color: #CBD5E1;
+  color: #0F172A;
+}
+
+.beamer-body.is-dark .qr-url,
+.beamer-body.is-dark .qr-corner__url {
+  color: #3730A3;
 }
 
 .qr-code-banner__label {

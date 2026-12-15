@@ -62,7 +62,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const hostInitRes = await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } });
   assert.equal(hostInitRes.status, 200);
   const hostInit = await hostInitRes.json();
-  assert.equal(hostInit.slides.length, 15);
+  assert.equal(hostInit.slides.length, 8);
   assert.equal(hostInit.quizzes.length, 1);
 
   const qrRes = await fetch(`${baseUrl}/api/qr`);
@@ -73,7 +73,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.match(qr.svg, /<svg[^>]+xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   assert.match(qr.svg, /<path/);
 
-  const slugRoomRes = await fetch(`${baseUrl}/api/room/sh-asus-vv`);
+  const slugRoomRes = await fetch(`${baseUrl}/api/room/live-quiz`);
   assert.equal(slugRoomRes.status, 404);
 
   const queryPinRes = await fetch(`${baseUrl}/api/host/state?pin=2026`);
@@ -156,20 +156,20 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
 
   await emitAck(p1, 'player:answer', { choiceIndex: 0 });
   await emitAck(p2, 'player:answer', { choiceIndex: 1 });
-  const revealWait = waitForEvent(p1, 'state:player', (s) => s.slidePhase === 'revealed' && s.slide?.id === 'slide-3-founding-quiz');
+  const revealWait = waitForEvent(p1, 'state:player', (s) => s.slidePhase === 'revealed' && s.slide?.id === 'slide-3-quiz');
   await emitAck(host, 'host:setPhase', { phase: 'revealed' });
   const revealed = await revealWait;
   assert.ok(revealed.myPlayer.score >= 500);
 
-  // 4. Mentimeter Scale slide (index 11)
-  await emitAck(host, 'host:goToSlide', { index: 11 });
+  // 4. Mentimeter Scale slide (index 5)
+  await emitAck(host, 'host:goToSlide', { index: 5 });
   const scaleAck = await emitAck(p1, 'player:answer', { ratings: [5, 4, 5, 4] });
   assert.equal(scaleAck.ok, true);
   const p1ScaleState = await waitForEvent(p1, 'state:player', (s) => s.slide?.type === 'scale' && s.aggregate?.statements?.[0]?.count === 1);
   assert.equal(p1ScaleState.aggregate.statements[0].avg, 5);
 
-  // 5. Mentimeter Open Cards slide (index 13)
-  await emitAck(host, 'host:goToSlide', { index: 13 });
+  // 5. Mentimeter Open Cards slide (index 6)
+  await emitAck(host, 'host:goToSlide', { index: 6 });
   const openAck = await emitAck(p1, 'player:answer', { text: 'Mehr Workshops bitte!' });
   assert.equal(openAck.ok, true);
 

@@ -74,7 +74,7 @@ async function run200PlayerSuite({ baseUrl, distinctIps }) {
 
     // Quiz burst
     const slideOpenedAll = Promise.all(
-      players.map((s) => waitForEvent(s, 'state:player', (st) => st.mode === 'slide' && st.slide?.id === 'slide-3-founding-quiz'))
+      players.map((s) => waitForEvent(s, 'state:player', (st) => st.mode === 'slide' && st.slide?.id === 'slide-3-quiz'))
     );
     await emitAck(host, 'host:goToSlide', { index: 2 });
     await slideOpenedAll;
@@ -87,7 +87,7 @@ async function run200PlayerSuite({ baseUrl, distinctIps }) {
     assert.equal(answerResults.filter((r) => r.ok).length, N);
 
     const revealAll = Promise.all(
-      players.map((s) => waitForEvent(s, 'state:player', (st) => st.slidePhase === 'revealed' && st.slide?.id === 'slide-3-founding-quiz'))
+      players.map((s) => waitForEvent(s, 'state:player', (st) => st.slidePhase === 'revealed' && st.slide?.id === 'slide-3-quiz'))
     );
     await emitAck(host, 'host:setPhase', { phase: 'revealed' });
     const revealedStates = await revealAll;
@@ -98,7 +98,7 @@ async function run200PlayerSuite({ baseUrl, distinctIps }) {
     const scaleOpenAll = Promise.all(
       players.map((s) => waitForEvent(s, 'state:player', (st) => st.slide?.type === 'scale'))
     );
-    await emitAck(host, 'host:goToSlide', { index: 11 });
+    await emitAck(host, 'host:goToSlide', { index: 5 });
     await scaleOpenAll;
     const scaleRes = await Promise.all(
       players.map((s, i) => emitAck(s, 'player:answer', { ratings: [(i % 5) + 1, 4, 5, 3] }))

@@ -183,7 +183,7 @@ socket.on('quiz:reaction', ({ emoji }) => {
 
 function renderTopbar() {
   if (!state) return;
-  titleEl.textContent = state.quizTitle || 'sh.asus Quiz';
+  titleEl.textContent = state.quizTitle || 'Live Quiz';
   playerPill.textContent = `${state.playerCount} Teilnehmende (${state.connectedCount} aktiv)`;
   if (state.joinCode) {
     urlPill.textContent = `${qrData.url.replace(/^https?:\/\//, '')} · Code: ${formatJoinCode(state.joinCode)}`;
@@ -231,9 +231,9 @@ function renderLobby() {
     ),
     el('div', {},
       el('span', { class: 'pill pill--crimson' }, 'Lobby geöffnet'),
-      el('h1', { class: 'stage-title' }, state.quizTitle || 'sh.asus Quiz & Feedback'),
+      el('h1', { class: 'stage-title' }, state.quizTitle || 'Live Quiz & Feedback'),
       el('p', { class: 'stage-subtitle' },
-        'Scanne den QR-Code oder öffne den Link im Browser. Keine App nötig!'
+        'Scanne den QR-Code oder öffne den Link im Browser – direkt ohne App.'
       ),
       el('div', { class: 'lobby-steps' },
         el('div', { class: 'lobby-step' }, el('span', { class: 'lobby-step__num' }, '1'), el('span', {}, 'QR scannen oder URL öffnen')),

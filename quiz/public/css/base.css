@@ -57,10 +57,10 @@ button {
   justify-content: center;
   background: var(--crimson);
   color: #fff;
-  padding: 0.2rem 0.55rem;
+  padding: 0.22rem 0.6rem;
   border-radius: var(--radius-sm);
-  font-size: 0.95rem;
-  font-weight: 800;
+  font-size: 0.92rem;
+  font-weight: 700;
   letter-spacing: -0.01em;
 }
 
@@ -90,13 +90,13 @@ button {
 .pill--crimson {
   background: var(--crimson-soft);
   color: var(--crimson);
-  border-color: rgba(200, 30, 43, 0.22);
+  border-color: var(--accent-border);
 }
 
 .pill--petrol {
   background: var(--petrol-soft);
   color: var(--petrol);
-  border-color: rgba(27, 94, 90, 0.24);
+  border-color: var(--teal-border);
 }
 
 .pill--ochre {
@@ -214,7 +214,7 @@ textarea.input {
 }
 
 .input:focus-visible {
-  outline: 3px solid rgba(200, 30, 43, 0.22);
+  outline: 3px solid var(--accent-ring);
   outline-offset: 1px;
   border-color: var(--crimson);
 }
@@ -473,7 +473,7 @@ dialog p {
 }
 
 .toggle-switch:focus-visible {
-  outline: 3px solid rgba(200, 30, 43, 0.35);
+  outline: 3px solid var(--accent-ring);
   outline-offset: 3px;
 }
 

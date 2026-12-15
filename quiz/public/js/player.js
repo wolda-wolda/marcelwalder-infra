@@ -16,8 +16,8 @@ const params = new URLSearchParams(window.location.search);
 const quizSlug = params.get('q') || '';
 const storageScope = quizSlug || 'live';
 
-const LS_ID = `shasus_player_id_${storageScope}`;
-const LS_NAME = `shasus_player_name_${storageScope}`;
+const LS_ID = `livequiz_player_id_${storageScope}`;
+const LS_NAME = `livequiz_player_name_${storageScope}`;
 
 const mainEl = document.getElementById('player-main');
 const quizTitleEl = document.getElementById('player-quiz-title');
@@ -70,6 +70,9 @@ const socket = io({
 function resetLocalSession() {
   localStorage.removeItem(LS_NAME);
   localStorage.removeItem(LS_ID);
+  localStorage.removeItem(`livequiz_player_branch_${storageScope}`);
+  localStorage.removeItem(`shasus_player_name_${storageScope}`);
+  localStorage.removeItem(`shasus_player_id_${storageScope}`);
   localStorage.removeItem(`shasus_player_branch_${storageScope}`);
   socket.auth.playerId = getStoredPlayerId();
   lastRenderKey = '';
@@ -162,7 +165,7 @@ function isQaInteractive(s) {
 
 function renderHeaderAndDock() {
   if (!state) return;
-  quizTitleEl.textContent = state.myPlayer ? (state.quizTitle || 'Live-Quiz') : 'Live-Quiz';
+  quizTitleEl.textContent = state.myPlayer ? (state.quizTitle || '') : '';
   scorebarEl.replaceChildren();
 
   if (!state.myPlayer) {

@@ -1,46 +1,57 @@
 :root {
-  /* Editorial Südtirol / sh.asus Palette */
-  --bg: #FBF9F5;
+  /* Neutral Event & Live Quiz Palette (Slate + Indigo + Teal) */
+  --bg: #F8FAFC;
   --surface: #FFFFFF;
-  --surface-muted: #F3EFE7;
+  --surface-muted: #F1F5F9;
   --surface-elevated: #FFFFFF;
-  --ink: #18181B;
-  --ink-muted: #57534E;
-  --border: #E2DDD3;
-  --border-strong: #C9C1B3;
+  --ink: #0F172A;
+  --ink-muted: #475569;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
 
-  --crimson: #C81E2B;
-  --crimson-hover: #A81622;
-  --crimson-soft: #FDECEE;
+  --accent: #4338CA;
+  --accent-hover: #3730A3;
+  --accent-soft: #EEF2FF;
+  --accent-border: rgba(67, 56, 202, 0.24);
+  --accent-ring: rgba(67, 56, 202, 0.28);
 
-  --petrol: #1B5E5A;
-  --petrol-hover: #144946;
-  --petrol-soft: #E6F2F1;
+  --teal: #0F766E;
+  --teal-hover: #115E59;
+  --teal-soft: #F0FDFA;
+  --teal-border: rgba(15, 118, 110, 0.24);
+
+  /* Legacy token aliases mapped to neutral palette */
+  --crimson: var(--accent);
+  --crimson-hover: var(--accent-hover);
+  --crimson-soft: var(--accent-soft);
+  --petrol: var(--teal);
+  --petrol-hover: var(--teal-hover);
+  --petrol-soft: var(--teal-soft);
 
   --ochre: #D97706;
   --ochre-soft: #FEF3C7;
 
-  --success: #166534;
+  --success: #15803D;
   --success-soft: #DCFCE7;
   --danger: #B91C1C;
   --danger-soft: #FEE2E2;
 
   /* Tile option colors (WCAG-readable pairs) */
-  --opt-0: #C81E2B;
-  --opt-1: #1B5E5A;
-  --opt-2: #B45309;
-  --opt-3: #2B4C7E;
-  --opt-4: #6D28D9;
-  --opt-5: #0F766E;
+  --opt-0: #4338CA;
+  --opt-1: #0F766E;
+  --opt-2: #D97706;
+  --opt-3: #BE123C;
+  --opt-4: #7C3AED;
+  --opt-5: #0369A1;
 
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 18px;
+  --radius-lg: 16px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 3px rgba(24, 24, 27, 0.06);
-  --shadow-md: 0 6px 20px rgba(24, 24, 27, 0.08);
-  --shadow-lg: 0 16px 40px rgba(24, 24, 27, 0.14);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.07);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.12);
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

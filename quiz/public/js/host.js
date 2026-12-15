@@ -10,7 +10,7 @@ import {
   initFormValidation
 } from './ui.js';
 
-const SS_PIN = 'shasus_host_pin';
+const SS_PIN = 'livequiz_host_pin';
 const rootEl = document.getElementById('host-root');
 const importDialog = document.getElementById('import-dialog');
 const importForm = document.getElementById('import-form');
@@ -120,7 +120,7 @@ function renderLogin() {
   rootEl.replaceChildren(
     el('div', { class: 'login-wrap card' },
       el('div', { class: 'brand-badge', style: { marginBottom: '0.85rem' } },
-        el('span', { class: 'brand-dot' }, 'sh.asus'),
+        el('span', { class: 'brand-dot' }, 'Live Quiz'),
         el('span', {}, 'Moderations-Cockpit')
       ),
       el('h1', { style: { margin: '0 0 0.4rem', fontSize: '1.35rem' } }, 'Anmelden'),
@@ -558,14 +558,14 @@ function buildQuizzesTab() {
           title: 'Neues Quiz erstellen',
           body: 'Wähle einen Titel und eine Startvorlage.',
           label: 'Quiz-Titel',
-          hint: 'z. B. Sommerfest-Pubquiz oder Vorstands-Workshop',
+          hint: 'z. B. Sommerfest-Pubquiz, Team-Workshop oder Vortrag',
           defaultValue: '',
           confirmLabel: 'Quiz anlegen',
           extraSelect: {
             label: 'Vorlage',
             options: [
               { value: 'blank', label: 'Leeres Starter-Quiz (2 Folien)' },
-              { value: 'sh-asus', label: 'sh.asus Vollversammlung (15 Folien)' }
+              { value: 'demo', label: 'Demo-Vorlage (alle 8 Fragetypen)' }
             ]
           }
         });
@@ -776,18 +776,18 @@ function buildEditorTab() {
           class: 'btn btn--sm',
           onClick: async () => {
             const ok = await confirmDialog({
-              title: 'Standard-sh.asus-Folien wiederherstellen?',
-              body: 'Alle Folien dieses Quiz werden durch die 15 sh.asus-Standardfolien ersetzt.',
-              confirmLabel: 'Wiederherstellen',
+              title: 'Demo-Folien laden?',
+              body: 'Alle Folien dieses Quiz werden durch die 8 allgemeinen Demo-Folien (alle Fragetypen) ersetzt.',
+              confirmLabel: 'Vorlage laden',
               danger: true
             });
             if (ok) {
               editorDirty = false;
               forceEditorSync = true;
-              emitHost('host:resetDefaultSlides', {}, 'Standardfolien wiederhergestellt.');
+              emitHost('host:resetDefaultSlides', {}, 'Demo-Vorlage geladen.');
             }
           }
-        }, 'sh.asus-Standard laden'),
+        }, 'Demo-Vorlage laden'),
         el('button', {
           id: 'editor-toolbar-save',
           type: 'button',
@@ -1200,7 +1200,7 @@ function buildExportAndSystemTab() {
   return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '1rem' } },
     sysCard,
     el('div', { class: 'card' },
-      el('h2', { style: { margin: '0 0 0.5rem' } }, `Protokoll & Daten exportieren (${state.quizTitle})`),
+      el('h2', { style: { margin: '0 0 0.5rem' } }, `Auswertung & Daten exportieren (${state.quizTitle})`),
       el('p', { class: 'hint', style: { marginBottom: '1rem' } },
         'Exportiere alle Ergebnisse, Ranglisten, Wortwolken, Skala-Schnitte, offene Karten, Prioritäten und Q&A-Vorschläge dieses Quiz.'
       ),
@@ -1209,7 +1209,7 @@ function buildExportAndSystemTab() {
           type: 'button',
           class: 'btn btn--primary',
           onClick: () => downloadExport('/api/host/export.md', `${state.quizSlug}-auswertung.md`)
-        }, 'Vorstandsprotokoll (.md) herunterladen'),
+        }, 'Auswertung (.md) herunterladen'),
         el('button', {
           type: 'button',
           class: 'btn btn--petrol',
@@ -1220,7 +1220,7 @@ function buildExportAndSystemTab() {
     el('div', { class: 'card' },
       el('h2', { style: { margin: '0 0 0.5rem' } }, 'Dieses Quiz zurücksetzen'),
       el('p', { class: 'hint', style: { marginBottom: '1rem' } },
-        'Nützlich nach einem Probelauf vor der Vollversammlung (betrifft nur das aktuell gewählte Quiz).'
+        'Nützlich nach einem Probelauf vor dem Event (betrifft nur das aktuell gewählte Quiz).'
       ),
       el('div', { style: { display: 'flex', gap: '0.75rem', flexWrap: 'wrap' } },
         el('button', {
@@ -1262,8 +1262,8 @@ function renderHostApp() {
   const header = el('header', { class: 'host-header' },
     el('div', { style: { display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' } },
       el('div', { class: 'brand-badge' },
-        el('span', { class: 'brand-dot' }, 'sh.asus'),
-        el('span', {}, 'Quiz-Studio & Steuerung')
+        el('span', { class: 'brand-dot' }, 'Live Quiz'),
+        el('span', {}, 'Host-Studio')
       ),
       el('span', { id: 'host-player-pill', class: 'pill pill--petrol tabular' }, `${state.playerCount} Teilnehmende (${state.connectedCount} aktiv)`)
     ),

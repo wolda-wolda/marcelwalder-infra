@@ -225,10 +225,10 @@ export class QuizStore {
       : createDefaultSlides();
 
     const quiz = {
-      id: 'quiz-sh-asus-vv',
-      slug: 'sh-asus-vv',
+      id: 'quiz-starter',
+      slug: 'live-quiz',
       joinCode: this.generateUniqueJoinCode(),
-      title: 'sh.asus Vollversammlung',
+      title: 'Beispiel-Quiz',
       isLive: false,
       mode: VALID_MODES.has(legacy?.mode) ? legacy.mode : 'lobby',
       currentSlideIndex: clampInt(legacy?.currentSlideIndex, 0, Math.max(0, slides.length - 1), 0),
@@ -558,7 +558,7 @@ export class QuizStore {
     const joinCode = this.generateUniqueJoinCode();
     const chosenSlides = Array.isArray(slides) && slides.length
       ? slides.map((s, i) => validateSlide(s, i))
-      : (template === 'sh-asus' ? createDefaultSlides() : createBlankSlides());
+      : ((template === 'demo' || template === 'default') ? createDefaultSlides() : createBlankSlides());
 
     const quiz = {
       id,

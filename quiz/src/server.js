@@ -940,7 +940,7 @@ if (isMain) {
     const lanIp = getLanIp();
     console.log('');
     console.log('=======================================================');
-    console.log('  sh.asus Vollversammlung – Live Quiz & Q&A gestartet');
+    console.log('  Live Quiz & Q&A – Server gestartet');
     console.log('=======================================================');
     console.log(`  Teilnehmer-Link (Lokal): http://localhost:${port}`);
     if (lanIp) {

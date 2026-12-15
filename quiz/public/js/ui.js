@@ -61,7 +61,7 @@ export const SLIDE_TYPE_LABELS = {
   qa: 'Q&A & Ideen'
 };
 
-export const TILE_COLORS = ['#C81E2B', '#1B5E5A', '#B45309', '#2B4C7E', '#6D28D9', '#0F766E'];
+export const TILE_COLORS = ['#4338CA', '#0F766E', '#D97706', '#BE123C', '#7C3AED', '#0369A1'];
 
 // Persistent Toast Notifications (popover="manual")
 let toastRegion = null;

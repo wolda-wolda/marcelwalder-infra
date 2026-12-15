@@ -1,7 +1,7 @@
 {
   "name": "sh-asus-quiz",
   "version": "1.0.0",
-  "description": "Interaktive Quiz-, Feedback- und Q&A-Web-App für die Vollversammlung der Südtiroler HochschülerInnenschaft (sh.asus)",
+  "description": "Interaktive Live-Quiz-, Umfrage-, Feedback- und Q&A-Web-App für Events, Workshops und Vorträge",
   "type": "module",
   "main": "src/server.js",
   "scripts": {
