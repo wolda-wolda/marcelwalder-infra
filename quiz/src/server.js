@@ -123,6 +123,11 @@ export async function createAppServer({
   const roomPlayers = (quizId) => `quiz:${quizId}:players`;
   const roomBeamer = (quizId) => `quiz:${quizId}:beamer`;
   const roomHost = (quizId) => `quiz:${quizId}:host`;
+  const ROOM_STANDBY_PLAYERS = 'players:standby';
+
+  function broadcastStandbyPlayers() {
+    io.to(ROOM_STANDBY_PLAYERS).emit('state:player', store.getStandbyPlayerState());
+  }
 
   const broadcastTimers = new Map();
 
@@ -184,27 +189,13 @@ export async function createAppServer({
     const metrics = getSystemMetrics();
     for (const socket of io.of('/').sockets.values()) {
       if (socket.data.role === 'host') {
-        const q = store.getQuiz(socket.data.quizId) || store.getLiveQuiz();
+        const q = store.getQuiz(socket.data.quizId) || store.getPrimaryQuiz();
         if (q) {
           socket.data.quizId = q.id;
           socket.emit('state:host', store.getHostState(q.id, metrics));
         }
       }
     }
-  }
-
-  function syncFollowLiveSockets(newLiveQuizId) {
-    for (const socket of io.of('/').sockets.values()) {
-      if ((socket.data.role === 'player' || socket.data.role === 'beamer') && socket.data.followLive) {
-        const oldQuizId = socket.data.quizId;
-        if (oldQuizId && oldQuizId !== newLiveQuizId) {
-          socket.leave(socket.data.role === 'beamer' ? roomBeamer(oldQuizId) : roomPlayers(oldQuizId));
-          socket.data.quizId = newLiveQuizId;
-          socket.join(socket.data.role === 'beamer' ? roomBeamer(newLiveQuizId) : roomPlayers(newLiveQuizId));
-        }
-      }
-    }
-    broadcastQuizImmediate(newLiveQuizId);
   }
 
   function scheduleBroadcast(quizId) {
@@ -242,38 +233,37 @@ export async function createAppServer({
 
   function resolveQuizForReq(req) {
     const quizId = req.query.quizId ? String(req.query.quizId) : null;
-    if (quizId) return store.getQuiz(quizId) || store.getLiveQuiz();
+    if (quizId) return store.getQuiz(quizId) || store.getPrimaryQuiz();
     const slug = req.query.q ? String(req.query.q) : null;
-    return slug ? store.resolveQuizBySlug(slug) : store.getLiveQuiz();
+    return slug ? store.resolveQuizBySlug(slug) : store.getPrimaryQuiz();
   }
 
   // Static frontend routes
   app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));
-  app.get('/beamer', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'beamer.html')));
+  app.get(['/beamer', '/beamer/:slug/:code'], (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'beamer.html')));
   app.get('/host', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'host.html')));
 
   // Public API
   app.get('/health', (_req, res) => {
-    const live = store.getLiveQuiz();
+    const primary = store.getPrimaryQuiz();
     res.json({
       ok: true,
-      players: live ? Object.keys(live.players).length : 0,
-      slides: live ? live.slides.length : 0,
+      activeSessions: store.getActiveQuizzes().length,
+      players: primary ? Object.keys(primary.players).length : 0,
+      slides: primary ? primary.slides.length : 0,
       quizzes: store.quizzes.size
     });
   });
 
   app.get('/api/qr', async (req, res) => {
     try {
-      const base = resolveJoinUrl(req, publicUrl);
-      const quiz = resolveQuizForReq(req);
-      const url = quiz && !quiz.isLive ? `${base}/?q=${encodeURIComponent(quiz.slug)}` : base;
+      const url = resolveJoinUrl(req, publicUrl);
       const svg = await QRCode.toString(url, {
         type: 'svg',
         margin: 1,
         color: { dark: '#141414', light: '#0000' }
       });
-      res.json({ url, svg, quizSlug: quiz?.slug || null, quizTitle: quiz?.title || '' });
+      res.json({ url, svg });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -281,9 +271,9 @@ export async function createAppServer({
 
   app.get('/api/room/:code', (req, res) => {
     const cleanCode = String(req.params.code || '').replace(/\s+/g, '');
-    const quiz = /^\d{6}$/.test(cleanCode) ? store.resolveQuizByCodeOrSlug(cleanCode) : null;
-    if (!quiz) {
-      return res.status(404).json({ ok: false, error: 'Kein Quiz mit diesem Code gefunden.' });
+    const quiz = store.resolveQuizByCode(cleanCode);
+    if (!quiz || !quiz.isLive) {
+      return res.status(404).json({ ok: false, error: 'Kein aktives Quiz mit diesem Code gefunden.' });
     }
     return res.json({
       ok: true,
@@ -355,52 +345,93 @@ export async function createAppServer({
 
   // Real-time Socket.IO protocol
   io.on('connection', (socket) => {
-    const { role = 'player', playerId = null, pin = '', quizSlug = '', quizId = '' } = socket.handshake.auth || {};
+    const { role = 'player', playerId = null, pin = '', quizSlug = '', quizId = '', code = '' } = socket.handshake.auth || {};
+    const forwardedFor = socket.handshake.headers['x-forwarded-for']
+      ? String(socket.handshake.headers['x-forwarded-for']).split(',').pop().trim()
+      : null;
+    const clientIp = String(socket.handshake.headers['x-real-ip'] || forwardedFor || socket.handshake.address || 'unknown');
+
+    function authorizeBeamerSocket(sock, reqSlug, reqCode) {
+      if (isAuthRateLimited(clientIp)) {
+        sock.emit('beamer:locked', { error: 'Zu viele ungültige Versuche. Bitte kurz warten.' });
+        return { ok: false, error: 'Zu viele ungültige Versuche. Bitte kurz warten.' };
+      }
+      const cleanCode = String(reqCode || '').replace(/\s+/g, '');
+      const cleanSlug = String(reqSlug || '').trim().toLowerCase();
+      if (!cleanCode) {
+        sock.emit('beamer:locked', { error: '' });
+        return { ok: false, error: '' };
+      }
+      const quiz = store.resolveQuizByCode(cleanCode);
+      if (!quiz || (cleanSlug && quiz.slug !== cleanSlug)) {
+        recordAuthFailure(clientIp);
+        const msg = 'Ungültiger oder abgelaufener Raum-Code.';
+        sock.emit('beamer:locked', { error: msg });
+        return { ok: false, error: msg };
+      }
+      clearAuthFailure(clientIp);
+      if (sock.data.quizId && sock.data.quizId !== quiz.id) {
+        sock.leave(roomBeamer(sock.data.quizId));
+      }
+      sock.data.quizId = quiz.id;
+      sock.join(roomBeamer(quiz.id));
+      sock.emit('state:beamer', store.getBeamerState(quiz.id));
+      return { ok: true, slug: quiz.slug, code: quiz.joinCode };
+    }
 
     if (role === 'host') {
-      const forwardedFor = socket.handshake.headers['x-forwarded-for']
-        ? String(socket.handshake.headers['x-forwarded-for']).split(',').pop().trim()
-        : null;
-      const ip = String(socket.handshake.headers['x-real-ip'] || forwardedFor || socket.handshake.address || 'unknown');
-      if (isAuthRateLimited(ip) || !verifyPin(String(pin), hostPin)) {
-        recordAuthFailure(ip);
+      if (isAuthRateLimited(clientIp) || !verifyPin(String(pin), hostPin)) {
+        recordAuthFailure(clientIp);
         socket.emit('auth:error', { message: 'Ungültige Moderations-PIN.' });
         socket.disconnect(true);
         return;
       }
-      clearAuthFailure(ip);
-      const targetQuiz = quizId ? (store.getQuiz(quizId) || store.getLiveQuiz()) : store.getLiveQuiz();
+      clearAuthFailure(clientIp);
+      const targetQuiz = quizId ? (store.getQuiz(quizId) || store.getPrimaryQuiz()) : store.getPrimaryQuiz();
       socket.data.role = 'host';
       socket.data.quizId = targetQuiz.id;
       socket.join('hosts');
       socket.join(roomHost(targetQuiz.id));
       socket.emit('state:host', store.getHostState(targetQuiz.id, getSystemMetrics()));
     } else if (role === 'beamer') {
-      const followLive = !quizSlug;
-      const targetQuiz = followLive ? store.getLiveQuiz() : store.resolveQuizBySlug(quizSlug);
       socket.data.role = 'beamer';
-      socket.data.followLive = followLive;
-      socket.data.quizId = targetQuiz.id;
-      socket.join(roomBeamer(targetQuiz.id));
-      socket.emit('state:beamer', store.getBeamerState(targetQuiz.id));
+      socket.data.quizId = null;
+      authorizeBeamerSocket(socket, quizSlug, code);
+      socket.on('beamer:auth', (payload, ack) => {
+        const res = authorizeBeamerSocket(socket, payload?.quizSlug || '', payload?.code || '');
+        if (typeof ack === 'function') ack(res);
+      });
     } else {
-      const followLive = !quizSlug;
-      const targetQuiz = followLive ? store.getLiveQuiz() : store.resolveQuizBySlug(quizSlug);
       socket.data.role = 'player';
-      socket.data.followLive = followLive;
-      socket.data.quizId = targetQuiz.id;
-      const candidateId = typeof playerId === 'string' && playerId ? playerId : null;
-      const existingPlayer = candidateId ? store.getQuiz(targetQuiz.id)?.players[candidateId] : null;
-      socket.data.playerId = existingPlayer ? candidateId : null;
+      socket.data.followLive = false;
       socket.data.lastReactionAt = 0;
       socket.data.joinFailTimes = [];
       socket.data.qaSubmitTimes = [];
-      if (socket.data.playerId) {
-        store.setPlayerConnection(targetQuiz.id, socket.data.playerId, true);
+      const candidateId = typeof playerId === 'string' && playerId ? playerId : null;
+      let matchedActiveQuiz = null;
+      if (candidateId) {
+        const cleanSlug = String(quizSlug || '').trim().toLowerCase();
+        const activeQuizzes = store.getActiveQuizzes();
+        if (cleanSlug) {
+          matchedActiveQuiz = activeQuizzes.find((q) => q.slug === cleanSlug && q.players[candidateId]) || null;
+        }
+        if (!matchedActiveQuiz) {
+          matchedActiveQuiz = activeQuizzes.find((q) => q.players[candidateId]) || null;
+        }
       }
-      socket.join(roomPlayers(targetQuiz.id));
-      socket.emit('state:player', store.getPlayerState(targetQuiz.id, socket.data.playerId));
-      scheduleBroadcast(targetQuiz.id);
+      if (matchedActiveQuiz) {
+        socket.data.quizId = matchedActiveQuiz.id;
+        socket.data.playerId = candidateId;
+        store.setPlayerConnection(matchedActiveQuiz.id, candidateId, true);
+        socket.join(roomPlayers(matchedActiveQuiz.id));
+        socket.emit('state:player', store.getPlayerState(matchedActiveQuiz.id, candidateId));
+        scheduleBroadcast(matchedActiveQuiz.id);
+      } else {
+        socket.data.quizId = null;
+        socket.data.playerId = null;
+        socket.join(ROOM_STANDBY_PLAYERS);
+        socket.emit('state:player', store.getStandbyPlayerState());
+      }
     }
 
     socket.on('player:join', (payload, ack) => {
@@ -412,29 +443,31 @@ export async function createAppServer({
           return;
         }
         const rawCode = String(payload?.joinCode || '').replace(/\s+/g, '');
-        if (/^\d{6}$/.test(rawCode)) {
-          const matchedQuiz = store.resolveQuizByCodeOrSlug(rawCode);
-          if (matchedQuiz && matchedQuiz.joinCode === rawCode && matchedQuiz.id !== socket.data.quizId) {
-            socket.leave(roomPlayers(socket.data.quizId));
-            socket.data.quizId = matchedQuiz.id;
-            socket.data.followLive = Boolean(matchedQuiz.isLive);
-            socket.join(roomPlayers(matchedQuiz.id));
-          }
+        const matchedQuiz = store.resolveQuizByCode(rawCode);
+        if (!matchedQuiz) {
+          throw new Error('Bitte gib den gültigen 6-stelligen Raum-Code vom Beamer ein.');
         }
-        const qId = socket.data.quizId;
-        const player = store.joinPlayer(qId, {
+        if (!matchedQuiz.isLive) {
+          throw new Error('Diese Sitzung wurde noch nicht gestartet.');
+        }
+        const player = store.joinPlayer(matchedQuiz.id, {
           playerId: payload?.playerId || socket.data.playerId,
           name: payload?.name,
           branch: payload?.branch,
           joinCode: rawCode
         });
-        socket.data.joinFailTimes = [];
+        socket.leave(ROOM_STANDBY_PLAYERS);
+        if (socket.data.quizId && socket.data.quizId !== matchedQuiz.id) {
+          socket.leave(roomPlayers(socket.data.quizId));
+        }
+        socket.data.quizId = matchedQuiz.id;
         socket.data.playerId = player.id;
-        socket.emit('state:player', store.getPlayerState(qId, socket.data.playerId));
-        scheduleBroadcast(qId);
+        socket.join(roomPlayers(matchedQuiz.id));
+        socket.data.joinFailTimes = [];
+        socket.emit('state:player', store.getPlayerState(matchedQuiz.id, player.id));
+        scheduleBroadcast(matchedQuiz.id);
         if (typeof ack === 'function') {
-          const joinedQuiz = store.requireQuiz(qId);
-          ack({ ok: true, player, quizSlug: joinedQuiz.slug, isLive: Boolean(joinedQuiz.isLive) });
+          ack({ ok: true, player, quizSlug: matchedQuiz.slug, isLive: true });
         }
       } catch (err) {
         socket.data.joinFailTimes = socket.data.joinFailTimes || [];
@@ -524,9 +557,25 @@ export async function createAppServer({
       for (const s of io.of('/').sockets.values()) {
         if (s.data.role === 'player' && s.data.quizId === quizIdTarget) {
           if (!targetPlayerId || s.data.playerId === targetPlayerId) {
+            s.leave(roomPlayers(quizIdTarget));
             s.data.playerId = null;
+            s.data.quizId = null;
+            s.join(ROOM_STANDBY_PLAYERS);
             s.emit('player:resetSession', { reason });
+            s.emit('state:player', store.getStandbyPlayerState());
           }
+        }
+      }
+    };
+
+    const endQuizSessionForPlayers = (quizIdTarget, reason) => {
+      for (const s of io.of('/').sockets.values()) {
+        if (s.data.role === 'player' && s.data.quizId === quizIdTarget) {
+          s.leave(roomPlayers(quizIdTarget));
+          s.data.playerId = null;
+          s.data.quizId = null;
+          s.join(ROOM_STANDBY_PLAYERS);
+          s.emit('player:sessionEnded', { reason });
         }
       }
     };
@@ -592,10 +641,39 @@ export async function createAppServer({
     socket.on('host:setLiveQuiz', (payload, ack) => {
       if (!ensureHost(ack)) return;
       try {
-        const target = store.setLiveQuiz(resolveHostTargetQuizId(payload));
-        syncFollowLiveSockets(target.id);
+        const target = store.startSession(resolveHostTargetQuizId(payload));
+        broadcastQuizImmediate(target.id);
+        broadcastStandbyPlayers();
         broadcastAllHostsQuizzes();
         if (typeof ack === 'function') ack({ ok: true, quizId: target.id });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('host:startSession', (payload, ack) => {
+      if (!ensureHost(ack)) return;
+      try {
+        const target = store.startSession(resolveHostTargetQuizId(payload));
+        broadcastQuizImmediate(target.id);
+        broadcastStandbyPlayers();
+        broadcastAllHostsQuizzes();
+        if (typeof ack === 'function') ack({ ok: true, quizId: target.id });
+      } catch (err) {
+        if (typeof ack === 'function') ack({ ok: false, error: err.message });
+      }
+    });
+
+    socket.on('host:stopSession', (payload, ack) => {
+      if (!ensureHost(ack)) return;
+      try {
+        const qId = resolveHostTargetQuizId(payload);
+        store.stopSession(qId);
+        endQuizSessionForPlayers(qId, 'Die Sitzung wurde von der Moderation beendet.');
+        broadcastQuizImmediate(qId);
+        broadcastStandbyPlayers();
+        broadcastAllHostsQuizzes();
+        if (typeof ack === 'function') ack({ ok: true, quizId: qId });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
       }
@@ -605,9 +683,16 @@ export async function createAppServer({
       if (!ensureHost(ack)) return;
       try {
         const qId = resolveHostTargetQuizId(payload);
+        endQuizSessionForPlayers(qId, 'Dieses Quiz wurde gelöscht.');
+        for (const s of io.of('/').sockets.values()) {
+          if (s.data.role === 'beamer' && s.data.quizId === qId) {
+            s.leave(roomBeamer(qId));
+            s.data.quizId = null;
+            s.emit('beamer:locked', { error: 'Dieses Quiz wurde gelöscht.' });
+          }
+        }
         store.deleteQuiz(qId);
-        const live = store.getLiveQuiz();
-        syncFollowLiveSockets(live.id);
+        broadcastStandbyPlayers();
         broadcastAllHostsQuizzes();
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
@@ -733,6 +818,7 @@ export async function createAppServer({
         const qId = resolveHostTargetQuizId(payload);
         store.startQuiz(qId);
         broadcastQuizImmediate(qId);
+        broadcastStandbyPlayers();
         broadcastAllHostsQuizzes();
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {

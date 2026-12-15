@@ -31,6 +31,11 @@ let editorDirty = false;
 let forceEditorSync = false;
 let lastQuizId = null;
 
+function getBeamerUrl(slug, joinCode) {
+  if (!slug || !joinCode) return '/beamer';
+  return `/beamer/${encodeURIComponent(slug)}/${encodeURIComponent(joinCode)}`;
+}
+
 function connectHost(pin) {
   if (socket) socket.disconnect();
   socket = io({
@@ -240,49 +245,75 @@ function buildLiveTab() {
     ),
 
     el('div', { class: 'control-group' },
-      el('span', { class: 'control-group__label' }, '1. Beamer-Ansicht & Sitzung'),
-      el('div', { class: 'session-strip' },
-        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Beamer-Ansicht' },
-          [
-            { id: 'lobby', label: 'Lobby & Code' },
-            { id: 'slide', label: 'Aktive Folie' },
-            { id: 'leaderboard', label: 'Zwischenstand' },
-            { id: 'podium', label: 'Siegerehrung' }
-          ].map((m) =>
-            el('button', {
-              type: 'button',
-              class: `segmented__btn ${state.mode === m.id ? 'is-active is-active--crimson' : ''}`,
-              'aria-pressed': String(state.mode === m.id),
-              onClick: () => emitHost('host:setMode', { mode: m.id })
-            }, m.label)
+      el('span', { class: 'control-group__label' }, '1. Sitzung & Beamer-Ansicht'),
+      state.isLive
+        ? el('div', { class: 'session-strip' },
+            el('div', { class: 'segmented', role: 'group', 'aria-label': 'Beamer-Ansicht' },
+              [
+                { id: 'lobby', label: 'Lobby & Code' },
+                { id: 'slide', label: 'Aktive Folie' },
+                { id: 'leaderboard', label: 'Zwischenstand' },
+                { id: 'podium', label: 'Siegerehrung' }
+              ].map((m) =>
+                el('button', {
+                  type: 'button',
+                  class: `segmented__btn ${state.mode === m.id ? 'is-active is-active--crimson' : ''}`,
+                  'aria-pressed': String(state.mode === m.id),
+                  onClick: () => emitHost('host:setMode', { mode: m.id })
+                }, m.label)
+              )
+            ),
+            el('div', { class: 'control-bar' },
+              el('button', {
+                type: 'button',
+                class: `btn btn--sm ${state.mode === 'lobby' ? 'btn--petrol' : ''}`,
+                onClick: () => emitHost('host:startQuiz', {}, 'Quiz ab Folie 1 gestartet!')
+              }, '▶ Folie 1 starten'),
+              el('button', {
+                type: 'button',
+                class: `btn btn--sm ${state.quizLocked ? 'btn--danger' : ''}`,
+                onClick: () => emitHost('host:toggleOption', { option: 'quizLocked', value: !state.quizLocked }, state.quizLocked ? 'Quiz fortgesetzt.' : 'Quiz pausiert.')
+              }, state.quizLocked ? '▶ Quiz fortsetzen' : '⏸ Quiz pausieren'),
+              el('button', {
+                type: 'button',
+                class: 'btn btn--sm',
+                onClick: async () => {
+                  const ok = await confirmDialog({
+                    title: 'Quiz neu starten?',
+                    body: 'Alle Antworten und Punkte werden zurückgesetzt und das Quiz kehrt in die Lobby zurück – alle angemeldeten Teilnehmenden bleiben im Raum.',
+                    confirmLabel: 'Neu starten',
+                    danger: true
+                  });
+                  if (ok) emitHost('host:restartQuiz', { keepPlayers: true, clearQa: false }, 'Quiz neu gestartet (Teilnehmende behalten).');
+                }
+              }, '↺ Neu starten'),
+              el('button', {
+                type: 'button',
+                class: 'btn btn--sm btn--danger',
+                onClick: async () => {
+                  const ok = await confirmDialog({
+                    title: 'Sitzung beenden?',
+                    body: 'Die Live-Teilnahme wird für alle geschlossen, der aktuelle Raum-Code verfällt und der Beamer wechselt zurück in den Standby. Ergebnisse und Q&A bleiben für den Export gespeichert.',
+                    confirmLabel: 'Sitzung beenden',
+                    danger: true
+                  });
+                  if (ok) emitHost('host:stopSession', {}, 'Sitzung beendet – Quiz wieder im Standby.');
+                }
+              }, '⏹ Sitzung beenden')
+            )
           )
-        ),
-        el('div', { class: 'control-bar' },
-          el('button', {
-            type: 'button',
-            class: `btn btn--sm ${state.mode === 'lobby' ? 'btn--petrol' : ''}`,
-            onClick: () => emitHost('host:startQuiz', {}, 'Quiz ab Folie 1 gestartet!')
-          }, '▶ Quiz starten (Folie 1)'),
-          el('button', {
-            type: 'button',
-            class: `btn btn--sm ${state.quizLocked ? 'btn--danger' : ''}`,
-            onClick: () => emitHost('host:toggleOption', { option: 'quizLocked', value: !state.quizLocked }, state.quizLocked ? 'Quiz fortgesetzt.' : 'Quiz pausiert.')
-          }, state.quizLocked ? '▶ Quiz fortsetzen' : '⏸ Quiz pausieren'),
-          el('button', {
-            type: 'button',
-            class: 'btn btn--sm',
-            onClick: async () => {
-              const ok = await confirmDialog({
-                title: 'Quiz neu starten?',
-                body: 'Alle Antworten und Punkte werden zurückgesetzt und das Quiz kehrt in die Lobby zurück – alle angemeldeten Teilnehmenden bleiben im Raum.',
-                confirmLabel: 'Neu starten',
-                danger: true
-              });
-              if (ok) emitHost('host:restartQuiz', { keepPlayers: true, clearQa: false }, 'Quiz neu gestartet (Teilnehmende behalten).');
-            }
-          }, '↺ Neu starten')
-        )
-      )
+        : el('div', { class: 'session-strip' },
+            el('p', { class: 'hint', style: { margin: 0 } },
+              'Dieses Quiz ist im Standby – auf / und dem Beamer werden QR-Code, Raum-Code und Folien erst nach dem Start angezeigt.'
+            ),
+            el('div', { class: 'control-bar' },
+              el('button', {
+                type: 'button',
+                class: 'btn btn--petrol',
+                onClick: () => emitHost('host:startSession', {}, 'Sitzung gestartet – Lobby ist jetzt live!')
+              }, '▶ Sitzung starten (Lobby öffnen)')
+            )
+          )
     ),
 
     slide
@@ -518,7 +549,7 @@ function buildQuizzesTab() {
     el('div', {},
       el('h2', { style: { margin: 0, fontSize: '1.15rem' } }, 'Mehrere Quizze & Räume verwalten'),
       el('p', { class: 'hint', style: { margin: '0.2rem 0 0' } },
-        'Das als „LIVE“ markierte Quiz läuft direkt auf /. Alle anderen Quizze sind parallel über ihre ?q=-URL erreichbar.'
+        'Alle Quizze starten im Standby. Erst nach Klick auf „▶ Starten“ öffnet sich die Lobby über ihren 6-stelligen Code.'
       )
     ),
     el('button', {
@@ -549,8 +580,8 @@ function buildQuizzesTab() {
 
   const cards = quizzes.map((q) => {
     const isSelected = q.id === state.quizId;
-    const joinUrl = q.isLive ? `${window.location.origin}/` : `${window.location.origin}/?q=${encodeURIComponent(q.slug)}`;
-    const beamerUrl = q.isLive ? `${window.location.origin}/beamer` : `${window.location.origin}/beamer?q=${encodeURIComponent(q.slug)}`;
+    const joinUrl = `${window.location.origin}/`;
+    const beamerUrl = `${window.location.origin}${getBeamerUrl(q.slug, q.joinCode)}`;
 
     return el('article', {
       class: 'card',
@@ -564,7 +595,7 @@ function buildQuizzesTab() {
     },
       el('div', {},
         el('div', { style: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.4rem' } },
-          q.isLive ? el('span', { class: 'pill pill--crimson' }, 'LIVE auf /') : el('span', { class: 'pill' }, `Raum ?q=${q.slug}`),
+          q.isLive ? el('span', { class: 'pill pill--crimson' }, '● Gestartet') : el('span', { class: 'pill' }, 'Standby'),
           q.joinCode ? el('span', { class: 'pill pill--ochre tabular' }, `Code: ${formatJoinCode(q.joinCode)}`) : null,
           isSelected ? el('span', { class: 'pill pill--petrol' }, 'Im Cockpit gewählt') : null
         ),
@@ -585,9 +616,21 @@ function buildQuizzesTab() {
           ? el('button', {
               type: 'button',
               class: 'btn btn--sm btn--primary',
-              onClick: () => emitHost('host:setLiveQuiz', { quizId: q.id }, `„${q.title}“ ist jetzt Live auf /!`)
-            }, 'Als Live-Quiz setzen')
-          : null,
+              onClick: () => emitHost('host:startSession', { quizId: q.id }, `„${q.title}“ gestartet – Lobby ist live!`)
+            }, '▶ Starten')
+          : el('button', {
+              type: 'button',
+              class: 'btn btn--sm btn--danger',
+              onClick: async () => {
+                const ok = await confirmDialog({
+                  title: 'Sitzung beenden?',
+                  body: `„${q.title}“ wird beendet, der alte Code verfällt und der Beamer wechselt in den Standby.`,
+                  confirmLabel: 'Beenden',
+                  danger: true
+                });
+                if (ok) emitHost('host:stopSession', { quizId: q.id }, `„${q.title}“ beendet.`);
+              }
+            }, '⏹ Beenden'),
         el('button', {
           type: 'button',
           class: 'btn btn--sm',
@@ -1215,8 +1258,8 @@ function buildExportAndSystemTab() {
 
 function renderHostApp() {
   if (!state) return;
-  const beamerHref = state.isLive ? '/beamer' : `/beamer?q=${encodeURIComponent(state.quizSlug)}`;
-  const playerHref = state.isLive ? '/' : `/?q=${encodeURIComponent(state.quizSlug)}`;
+  const beamerHref = getBeamerUrl(state.quizSlug, state.joinCode);
+  const playerHref = '/';
 
   const header = el('header', { class: 'host-header' },
     el('div', { style: { display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' } },
@@ -1240,7 +1283,7 @@ function renderHostApp() {
   },
     ...(state.quizzes || []).map((q) =>
       el('option', { value: q.id, selected: q.id === state.quizId },
-        `${q.title}${q.isLive ? ' (LIVE)' : ''}`
+        `${q.title}${q.isLive ? ' (Live)' : ' (Standby)'}`
       )
     )
   );
@@ -1250,10 +1293,10 @@ function renderHostApp() {
       el('strong', { style: { fontSize: '0.92rem' } }, 'Aktives Quiz:'),
       quizSelect,
       state.isLive
-        ? el('span', { class: 'pill pill--crimson' }, 'LIVE auf Haupt-URL (/)')
-        : el('span', { class: 'pill pill--ochre' }, `Parallel-Raum: /?q=${state.quizSlug}`),
+        ? el('span', { class: 'pill pill--crimson' }, '● Gestartet')
+        : el('span', { class: 'pill' }, 'Standby (nicht gestartet)'),
       state.joinCode
-        ? el('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.4rem' } },
+        ? el('span', { style: { display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' } },
             el('span', { class: 'pill tabular' }, `Code: ${formatJoinCode(state.joinCode)}`),
             el('button', {
               type: 'button',
@@ -1266,17 +1309,42 @@ function renderHostApp() {
                   showToast(`Raum-Code: ${formatJoinCode(state.joinCode)}`, 'info');
                 }
               }
-            }, 'Code kopieren')
+            }, 'Code kopieren'),
+            el('button', {
+              type: 'button',
+              class: 'btn btn--sm',
+              onClick: async () => {
+                const fullBeamer = `${window.location.origin}${beamerHref}`;
+                try {
+                  await navigator.clipboard.writeText(fullBeamer);
+                  showToast('Geschützter Beamer-Link kopiert!', 'success');
+                } catch {
+                  showToast(fullBeamer, 'info');
+                }
+              }
+            }, 'Beamer-Link kopieren')
           )
         : null
     ),
     !state.isLive
       ? el('button', {
           type: 'button',
-          class: 'btn btn--sm btn--primary',
-          onClick: () => emitHost('host:setLiveQuiz', {}, 'Dieses Quiz ist jetzt live auf der Haupt-URL!')
-        }, 'Auf Haupt-URL live schalten')
-      : null
+          class: 'btn btn--sm btn--petrol',
+          onClick: () => emitHost('host:startSession', {}, 'Sitzung gestartet – Lobby ist jetzt live!')
+        }, '▶ Sitzung starten')
+      : el('button', {
+          type: 'button',
+          class: 'btn btn--sm btn--danger',
+          onClick: async () => {
+            const ok = await confirmDialog({
+              title: 'Sitzung beenden?',
+              body: 'Die Live-Teilnahme wird für alle geschlossen, der alte Code verfällt und der Beamer wechselt in den Standby.',
+              confirmLabel: 'Beenden',
+              danger: true
+            });
+            if (ok) emitHost('host:stopSession', {}, 'Sitzung beendet.');
+          }
+        }, '⏹ Beenden')
   );
 
   const tabs = el('div', { class: 'host-tabs', role: 'tablist' },
@@ -1303,37 +1371,45 @@ function renderHostApp() {
   else body = buildExportAndSystemTab();
 
   const mobileRemote = activeTab === 'live'
-    ? el('div', { class: 'host-mobile-remote' },
-        el('button', {
-          type: 'button',
-          class: 'btn btn--sm',
-          disabled: state.currentSlideIndex <= 0,
-          onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex - 1 })
-        }, '◀ Zurück'),
-        el('button', {
-          type: 'button',
-          class: 'btn btn--sm btn--petrol',
-          onClick: () => emitHost('host:setPhase', { phase: 'revealed' })
-        }, 'Auflösen'),
-        el('button', {
-          type: 'button',
-          class: 'btn btn--sm btn--primary',
-          disabled: state.currentSlideIndex >= state.slides.length - 1,
-          onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex + 1 })
-        }, 'Weiter ▶'),
-        el('button', {
-          type: 'button',
-          class: 'btn btn--sm',
-          onClick: () => emitHost('host:toggleOption', { option: 'showQrOverlay' })
-        }, state.showQrOverlay ? 'QR Aus' : 'QR An')
-      )
+    ? (state.isLive
+        ? el('div', { class: 'host-mobile-remote' },
+            el('button', {
+              type: 'button',
+              class: 'btn btn--sm',
+              disabled: state.currentSlideIndex <= 0,
+              onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex - 1 })
+            }, '◀ Zurück'),
+            el('button', {
+              type: 'button',
+              class: 'btn btn--sm btn--petrol',
+              onClick: () => emitHost('host:setPhase', { phase: 'revealed' })
+            }, 'Auflösen'),
+            el('button', {
+              type: 'button',
+              class: 'btn btn--sm btn--primary',
+              disabled: state.currentSlideIndex >= state.slides.length - 1,
+              onClick: () => emitHost('host:goToSlide', { index: state.currentSlideIndex + 1 })
+            }, 'Weiter ▶'),
+            el('button', {
+              type: 'button',
+              class: 'btn btn--sm',
+              onClick: () => emitHost('host:toggleOption', { option: 'showQrOverlay' })
+            }, state.showQrOverlay ? 'QR Aus' : 'QR An')
+          )
+        : el('div', { class: 'host-mobile-remote', style: { gridTemplateColumns: '1fr' } },
+            el('button', {
+              type: 'button',
+              class: 'btn btn--sm btn--petrol btn--full',
+              onClick: () => emitHost('host:startSession', {}, 'Sitzung gestartet – Lobby ist jetzt live!')
+            }, '▶ Sitzung starten (Lobby öffnen)')
+          ))
     : null;
 
   rootEl.replaceChildren(...[header, switcher, tabs, body, mobileRemote].filter(Boolean));
 }
 
 document.addEventListener('keydown', (e) => {
-  if (!state || activeTab !== 'live') return;
+  if (!state || !state.isLive || activeTab !== 'live') return;
   const tag = document.activeElement?.tagName?.toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.querySelector('dialog[open]')) return;
   if (e.key === 'ArrowRight' && state.currentSlideIndex < state.slides.length - 1) {

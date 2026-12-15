@@ -203,10 +203,6 @@ export class QuizStore {
           this.saveQuizMeta(quiz);
         }
       }
-      if (!this.getLiveQuiz()) {
-        const first = [...this.quizzes.values()][0];
-        if (first) this.setLiveQuiz(first.id);
-      }
     }
 
     this.checkpointTimer = setInterval(() => {
@@ -233,7 +229,7 @@ export class QuizStore {
       slug: 'sh-asus-vv',
       joinCode: this.generateUniqueJoinCode(),
       title: 'sh.asus Vollversammlung',
-      isLive: true,
+      isLive: false,
       mode: VALID_MODES.has(legacy?.mode) ? legacy.mode : 'lobby',
       currentSlideIndex: clampInt(legacy?.currentSlideIndex, 0, Math.max(0, slides.length - 1), 0),
       slidePhase: VALID_PHASES.has(legacy?.slidePhase) ? legacy.slidePhase : 'open',
@@ -452,11 +448,35 @@ export class QuizStore {
     for (const q of this.quizzes.values()) {
       if (q.isLive) return q;
     }
-    return [...this.quizzes.values()][0] || null;
+    return null;
+  }
+
+  getActiveQuizzes() {
+    return [...this.quizzes.values()].filter((q) => q.isLive);
+  }
+
+  hasActiveQuiz() {
+    for (const q of this.quizzes.values()) {
+      if (q.isLive) return true;
+    }
+    return false;
+  }
+
+  getPrimaryQuiz() {
+    return this.getLiveQuiz() || [...this.quizzes.values()][0] || null;
   }
 
   getQuiz(quizId) {
-    return quizId ? (this.quizzes.get(quizId) || null) : this.getLiveQuiz();
+    return quizId ? (this.quizzes.get(quizId) || null) : this.getPrimaryQuiz();
+  }
+
+  resolveQuizByCode(code) {
+    const clean = String(code || '').replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(clean)) return null;
+    for (const q of this.quizzes.values()) {
+      if (q.joinCode && q.joinCode === clean) return q;
+    }
+    return null;
   }
 
   resolveQuizBySlug(slug) {
@@ -589,18 +609,38 @@ export class QuizStore {
     return quiz;
   }
 
-  setLiveQuiz(quizId) {
+  startSession(quizId) {
     const target = this.requireQuiz(quizId);
-    const now = Date.now();
-    this.db.transaction(() => {
-      this.db.stmt.clearAllLive.run();
-      this.db.stmt.setLiveQuiz.run(now, target.id);
-    });
-    for (const q of this.quizzes.values()) {
-      q.isLive = q.id === target.id;
+    target.isLive = true;
+    target.quizLocked = false;
+    target.mode = 'lobby';
+    target.slideStartedAt = null;
+    target.slideEndsAt = null;
+    if (!target.joinCode) {
+      target.joinCode = this.generateUniqueJoinCode();
     }
-    target.updatedAt = now;
+    this.armSlideTimer(target);
+    this.saveQuizMeta(target);
     return target;
+  }
+
+  stopSession(quizId) {
+    const target = this.requireQuiz(quizId);
+    target.isLive = false;
+    target.mode = 'lobby';
+    target.slideStartedAt = null;
+    target.slideEndsAt = null;
+    this.armSlideTimer(target);
+    for (const p of Object.values(target.players)) {
+      p.connected = false;
+    }
+    target.joinCode = this.generateUniqueJoinCode();
+    this.saveQuizMeta(target);
+    return target;
+  }
+
+  setLiveQuiz(quizId) {
+    return this.startSession(quizId);
   }
 
   deleteQuiz(quizId) {
@@ -615,10 +655,6 @@ export class QuizStore {
     }
     this.db.stmt.deleteQuiz.run(target.id);
     this.quizzes.delete(target.id);
-    if (target.isLive) {
-      const nextLive = [...this.quizzes.values()][0];
-      if (nextLive) this.setLiveQuiz(nextLive.id);
-    }
   }
 
   getCurrentSlide(quiz) {
@@ -701,6 +737,9 @@ export class QuizStore {
 
   joinPlayer(quizId, { playerId, name, branch, joinCode }) {
     const quiz = this.requireQuiz(quizId);
+    if (!quiz.isLive) {
+      throw new Error('Diese Sitzung wurde noch nicht gestartet.');
+    }
     const id = sanitizeText(playerId || '', 64) || crypto.randomUUID();
     const existing = quiz.players[id];
     const cleanCode = String(joinCode || '').replace(/\s+/g, '');
@@ -760,6 +799,7 @@ export class QuizStore {
 
   submitAnswer(quizId, playerId, payload) {
     const quiz = this.requireQuiz(quizId);
+    if (!quiz.isLive) throw new Error('Diese Sitzung ist aktuell nicht aktiv.');
     if (quiz.quizLocked) throw new Error('Dieses Quiz ist aktuell von der Moderation gesperrt.');
     const player = quiz.players[playerId];
     if (!player) throw new Error('Bitte melde dich zuerst mit deinem Namen an.');
@@ -875,7 +915,7 @@ export class QuizStore {
   }
 
   isQaSubmissionOpen(quiz) {
-    if (!quiz || quiz.quizLocked) return false;
+    if (!quiz || !quiz.isLive || quiz.quizLocked) return false;
     const slide = this.getCurrentSlide(quiz);
     if (quiz.mode === 'slide' && slide?.type === 'qa') {
       return quiz.slidePhase === 'open';
@@ -1091,6 +1131,7 @@ export class QuizStore {
 
   startQuiz(quizId) {
     const quiz = this.requireQuiz(quizId);
+    quiz.isLive = true;
     quiz.quizLocked = false;
     quiz.currentSlideIndex = 0;
     quiz.mode = 'slide';
@@ -1417,6 +1458,8 @@ export class QuizStore {
       }));
 
     return {
+      hasActiveSession: this.hasActiveQuiz(),
+      isLive: quiz.isLive,
       quizId: quiz.id,
       quizSlug: quiz.slug,
       joinCode: quiz.joinCode,
@@ -1444,12 +1487,31 @@ export class QuizStore {
     };
   }
 
+  getStandbyPlayerState() {
+    return {
+      hasActiveSession: this.hasActiveQuiz(),
+      isLive: false,
+      myPlayer: null,
+      serverTime: Date.now()
+    };
+  }
+
   getPlayerStateFromContext(playerId, ctx, quiz) {
+    if (!quiz.isLive) {
+      return {
+        hasActiveSession: ctx.hasActiveSession,
+        isLive: false,
+        myPlayer: null,
+        serverTime: ctx.serverTime
+      };
+    }
     const myPlayer = playerId ? (quiz.players[playerId] || null) : null;
     const myRank = myPlayer ? (ctx.rankByPlayerId.get(playerId) || null) : null;
     const myAnswer = ctx.slideId && playerId ? (quiz.responses[ctx.slideId]?.[playerId] || null) : null;
 
     return {
+      hasActiveSession: ctx.hasActiveSession,
+      isLive: true,
       quizId: ctx.quizId,
       quizSlug: ctx.quizSlug,
       joinCode: myPlayer ? ctx.joinCode : null,
@@ -1481,12 +1543,23 @@ export class QuizStore {
   }
 
   getPlayerState(quizId, playerId) {
-    const quiz = this.requireQuiz(quizId);
+    if (!quizId) return this.getStandbyPlayerState();
+    const quiz = this.getQuiz(quizId);
+    if (!quiz || !quiz.isLive) return this.getStandbyPlayerState();
     return this.getPlayerStateFromContext(playerId, this.createPlayerBroadcastContext(quiz.id), quiz);
   }
 
   getBeamerState(quizId) {
     const quiz = this.requireQuiz(quizId);
+    if (!quiz.isLive) {
+      return {
+        standby: true,
+        isLive: false,
+        quizId: quiz.id,
+        quizSlug: quiz.slug,
+        serverTime: Date.now()
+      };
+    }
     const slide = this.getCurrentSlide(quiz);
     const leaderboard = this.getLeaderboard(quiz);
     const playersList = Object.values(quiz.players)
@@ -1495,11 +1568,12 @@ export class QuizStore {
       .map((p) => ({ id: p.id, name: p.name, branch: p.branch, connected: p.connected }));
 
     return {
+      standby: false,
       quizId: quiz.id,
       quizSlug: quiz.slug,
       joinCode: quiz.joinCode,
       quizTitle: quiz.title,
-      isLive: quiz.isLive,
+      isLive: true,
       serverTime: Date.now(),
       mode: quiz.mode,
       currentSlideIndex: quiz.currentSlideIndex,

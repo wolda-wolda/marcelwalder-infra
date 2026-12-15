@@ -479,6 +479,27 @@
   opacity: 0.65;
 }
 
+/* Standby & Code Gate */
+.standby-card {
+  width: min(560px, 100%);
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--crimson);
+  border-radius: var(--radius-lg);
+  padding: 2.25rem 2rem;
+  text-align: center;
+  box-shadow: var(--shadow-md);
+}
+
+.standby-card .code-input {
+  font-family: var(--font-mono);
+  font-size: 1.65rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-align: center;
+}
+
 /* Leaderboard & Podium */
 .podium-grid {
   display: grid;

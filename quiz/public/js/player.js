@@ -126,6 +126,17 @@ socket.on('player:resetSession', ({ reason } = {}) => {
   showToast(reason || 'Deine Sitzung wurde zurückgesetzt.', 'info');
 });
 
+socket.on('player:sessionEnded', ({ reason } = {}) => {
+  resetLocalSession();
+  if (state) {
+    state.myPlayer = null;
+    state.myAnswer = null;
+    renderHeaderAndDock();
+    renderMain();
+  }
+  showToast(reason || 'Die Sitzung wurde beendet.', 'info');
+});
+
 qaModalForm.addEventListener('submit', (e) => {
   e.preventDefault();
   if (!qaModalForm.reportValidity()) return;
@@ -151,7 +162,7 @@ function isQaInteractive(s) {
 
 function renderHeaderAndDock() {
   if (!state) return;
-  quizTitleEl.textContent = state.quizTitle || 'Vollversammlung';
+  quizTitleEl.textContent = state.myPlayer ? (state.quizTitle || 'Live-Quiz') : 'Live-Quiz';
   scorebarEl.replaceChildren();
 
   if (!state.myPlayer) {
@@ -285,12 +296,6 @@ function renderJoinForm() {
         showToast(res?.error || 'Anmeldung fehlgeschlagen.', 'error');
         return;
       }
-      if (!res.isLive && res.quizSlug && res.quizSlug !== quizSlug) {
-        localStorage.setItem(`shasus_player_id_${res.quizSlug}`, pid);
-        localStorage.setItem(`shasus_player_name_${res.quizSlug}`, name);
-        window.location.replace(`/?q=${encodeURIComponent(res.quizSlug)}`);
-        return;
-      }
       showToast(`Willkommen, ${res.player.name}!`, 'success');
     });
   });
@@ -306,6 +311,22 @@ function renderJoinForm() {
     )
   );
   initFormValidation(form);
+}
+
+function renderStandbyView() {
+  mainEl.replaceChildren(
+    el('section', { class: 'card lobby-card stage-enter' },
+      el('span', { class: 'pill pill--petrol' }, 'Standby'),
+      el('h1', { class: 'slide-title', style: { marginTop: '0.85rem' } }, 'Aktuell läuft kein Live-Quiz'),
+      el('p', { class: 'slide-subtitle' },
+        'Sobald die Moderation eine Sitzung startet, erscheint hier automatisch die Anmeldung mit dem 6-stelligen Raum-Code.'
+      ),
+      el('p', { class: 'hint', style: { marginTop: '1rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' } },
+        el('span', { class: 'live-dot is-online' }),
+        'Verbunden – diese Seite aktualisiert sich automatisch.'
+      )
+    )
+  );
 }
 
 function renderQaListInto(container) {
@@ -865,7 +886,14 @@ function renderMain() {
 
   if (!state.myPlayer) {
     lastHadAnswer = false;
-    const joinKey = `join|${state.quizId}|${state.joinLocked}|${state.joinCode}`;
+    if (!state.hasActiveSession) {
+      if (lastRenderKey !== 'standby') {
+        lastRenderKey = 'standby';
+        renderStandbyView();
+      }
+      return;
+    }
+    const joinKey = `join-ready|${Boolean(state.joinLocked)}`;
     if (lastRenderKey !== joinKey) {
       lastRenderKey = joinKey;
       renderJoinForm();

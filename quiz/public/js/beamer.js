@@ -1,8 +1,10 @@
 import { el, formatRemaining, formatJoinCode, spawnFloatingReaction, SLIDE_TYPE_LABELS, TILE_COLORS } from './ui.js';
 import { stageSound } from './sound.js';
 
+const pathMatch = window.location.pathname.match(/^\/beamer\/([^/]+)\/(\d{6})\/?$/);
 const params = new URLSearchParams(window.location.search);
-const quizSlug = params.get('q') || '';
+const quizSlug = pathMatch ? decodeURIComponent(pathMatch[1]) : (params.get('q') || '');
+const initialCode = pathMatch ? pathMatch[2] : String(params.get('code') || '').replace(/\s+/g, '');
 
 const stageEl = document.getElementById('beamer-stage');
 const titleEl = document.getElementById('beamer-quiz-title');
@@ -15,7 +17,7 @@ const fullscreenBtn = document.getElementById('fullscreen-btn');
 
 let state = null;
 let serverOffsetMs = 0;
-let qrData = { url: window.location.origin, svgNode: null, slug: null };
+let qrData = { url: window.location.origin, svgNode: null };
 let prevPhaseKey = '';
 let lastTickSec = null;
 
@@ -37,44 +39,138 @@ fullscreenBtn.addEventListener('click', () => {
   }
 });
 
-async function loadQr(slug = quizSlug) {
+async function loadQr() {
   try {
-    const query = slug ? `?q=${encodeURIComponent(slug)}` : '';
-    const res = await fetch(`/api/qr${query}`);
+    const res = await fetch('/api/qr');
     const data = await res.json();
     qrData.url = data.url;
-    qrData.slug = data.quizSlug;
     const parsed = new DOMParser().parseFromString(data.svg, 'image/svg+xml').documentElement;
     if (parsed && parsed.nodeName.toLowerCase() === 'svg') {
       qrData.svgNode = document.importNode(parsed, true);
     }
-    urlPill.textContent = qrData.url;
-    renderCornerQr();
-    if (state?.mode === 'lobby') renderStage();
+    if (state?.isLive && !state?.standby) {
+      renderTopbar();
+      renderCornerQr();
+      if (state.mode === 'lobby') renderStage();
+    }
   } catch {
-    urlPill.textContent = window.location.origin;
+    qrData.url = window.location.origin;
   }
 }
 loadQr();
 
 const socket = io({
   transports: ['websocket', 'polling'],
-  auth: { role: 'beamer', quizSlug }
+  auth: { role: 'beamer', quizSlug, code: initialCode }
+});
+
+function renderLockedBeamer(errorMsg = '') {
+  titleEl.textContent = 'Beamer-Ansicht';
+  playerPill.hidden = true;
+  urlPill.hidden = true;
+  qrCorner.hidden = true;
+  document.body.classList.remove('has-qr-corner');
+
+  const codeIn = el('input', {
+    id: 'beamer-unlock-code',
+    type: 'text',
+    inputmode: 'numeric',
+    autocomplete: 'one-time-code',
+    class: 'input code-input',
+    required: true,
+    minlength: 6,
+    maxlength: 7,
+    placeholder: '000 000'
+  });
+  codeIn.addEventListener('input', () => {
+    const digits = codeIn.value.replace(/\D+/g, '').slice(0, 6);
+    codeIn.value = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
+  });
+
+  const statusErr = el('p', {
+    class: 'hint',
+    style: { color: 'var(--danger)', fontWeight: 600, minHeight: '1.2em', marginTop: '0.5rem' }
+  }, errorMsg || '');
+
+  const form = el('form', {
+    style: { display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1.25rem' },
+    onSubmit: (e) => {
+      e.preventDefault();
+      const raw = codeIn.value.replace(/\D+/g, '').slice(0, 6);
+      if (raw.length !== 6) {
+        statusErr.textContent = 'Bitte gib den 6-stelligen Raum-Code ein.';
+        return;
+      }
+      socket.emit('beamer:auth', { code: raw }, (res) => {
+        if (!res?.ok) {
+          statusErr.textContent = res?.error || 'Ungültiger Raum-Code.';
+          return;
+        }
+        window.history.replaceState(null, '', `/beamer/${encodeURIComponent(res.slug)}/${encodeURIComponent(res.code)}`);
+      });
+    }
+  },
+    codeIn,
+    el('button', { type: 'submit', class: 'btn btn--primary btn--full' }, 'Beamer freischalten'),
+    statusErr
+  );
+
+  stageEl.replaceChildren(
+    el('section', { class: 'standby-card stage-enter' },
+      el('span', { class: 'pill pill--crimson' }, 'Geschützte Bühne'),
+      el('h1', { class: 'slide-title', style: { marginTop: '0.8rem', fontSize: '1.85rem' } }, 'Beamer mit Raum-Code verbinden'),
+      el('p', { class: 'stage-subtitle', style: { fontSize: '1rem' } },
+        'Öffne den Beamer direkt über den Host-Link oder gib den 6-stelligen Raum-Code aus dem Moderations-Cockpit ein.'
+      ),
+      form
+    )
+  );
+}
+
+socket.on('beamer:locked', ({ error } = {}) => {
+  state = null;
+  prevPhaseKey = '';
+  renderLockedBeamer(error);
 });
 
 socket.on('state:beamer', (nextState) => {
   serverOffsetMs = nextState.serverTime - Date.now();
+  state = nextState;
+
+  if (nextState.standby || !nextState.isLive) {
+    prevPhaseKey = '';
+    titleEl.textContent = 'Beamer-Standby';
+    playerPill.hidden = true;
+    urlPill.hidden = true;
+    qrCorner.hidden = true;
+    document.body.classList.remove('has-qr-corner');
+    stageEl.replaceChildren(
+      el('section', { class: 'standby-card stage-enter' },
+        el('span', { class: 'pill pill--petrol' }, 'Standby'),
+        el('h1', { class: 'stage-title', style: { marginTop: '0.8rem', fontSize: '2rem' } }, 'Sitzung noch nicht gestartet'),
+        el('p', { class: 'stage-subtitle', style: { fontSize: '1.08rem' } },
+          'Sobald die Moderation das Quiz im Cockpit startet, erscheinen hier automatisch QR-Code und Raum-Code.'
+        )
+      )
+    );
+    return;
+  }
+
+  playerPill.hidden = false;
+  urlPill.hidden = false;
+  if (nextState.quizSlug && nextState.joinCode) {
+    const targetPath = `/beamer/${encodeURIComponent(nextState.quizSlug)}/${encodeURIComponent(nextState.joinCode)}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
+  }
+
   const nextPhaseKey = `${nextState.quizId}:${nextState.mode}:${nextState.slide?.id}:${nextState.slidePhase}`;
   if (prevPhaseKey && nextPhaseKey !== prevPhaseKey) {
     if (nextState.mode === 'podium') stageSound.podium();
     else if (nextState.slidePhase === 'revealed') stageSound.reveal();
   }
   prevPhaseKey = nextPhaseKey;
-  const slugChanged = qrData.slug !== nextState.quizSlug;
-  state = nextState;
-  if (slugChanged) {
-    loadQr(nextState.isLive ? '' : nextState.quizSlug);
-  }
   renderTopbar();
   renderCornerQr();
   renderStage();

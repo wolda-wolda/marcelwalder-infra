@@ -84,26 +84,54 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.equal(typeof metrics.rssMb, 'number');
   assert.equal(typeof metrics.dbSizeKb, 'number');
 
-  // 2. Connect host, beamer, two players on live quiz
+  // 2. Connect host, bare beamer (locked), protected beamer (standby), and players
   const host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
-  const beamer = ioClient(baseUrl, { auth: { role: 'beamer' }, transports: ['websocket'] });
+  const bareBeamer = ioClient(baseUrl, { auth: { role: 'beamer' }, transports: ['websocket'] });
   const p1 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p1-id' }, transports: ['websocket'] });
   const p2 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p2-id' }, transports: ['websocket'] });
 
-  const [hostState1, , p1InitState] = await Promise.all([
+  const [hostState1, bareLock, p1InitState] = await Promise.all([
     waitForEvent(host, 'state:host'),
-    waitForEvent(beamer, 'state:beamer'),
+    waitForEvent(bareBeamer, 'beamer:locked'),
     waitForEvent(p1, 'state:player'),
     waitForEvent(p2, 'state:player')
   ]);
   const liveCode = hostState1.joinCode;
   assert.match(liveCode, /^\d{6}$/);
-  assert.equal(p1InitState.joinCode, null);
+  assert.equal(hostState1.isLive, false);
+  assert.equal(bareLock.error, '');
+  assert.equal(p1InitState.hasActiveSession, false);
+  assert.equal(p1InitState.joinCode, undefined);
+
+  // Standby protections: inactive room lookup returns 404, join fails before host starts, and /beamer/<slug>/<code> stays in standby
+  const inactiveRoomRes = await fetch(`${baseUrl}/api/room/${liveCode}`);
+  assert.equal(inactiveRoomRes.status, 404);
+  const preStartJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', joinCode: liveCode });
+  assert.equal(preStartJoin.ok, false);
+
+  const beamer = ioClient(baseUrl, { auth: { role: 'beamer', quizSlug: hostState1.quizSlug, code: liveCode }, transports: ['websocket'] });
+  const beamerStandbyState = await waitForEvent(beamer, 'state:beamer');
+  assert.equal(beamerStandbyState.standby, true);
+  assert.equal(beamerStandbyState.joinCode, undefined);
+
+  const protectedBeamerPage = await fetch(`${baseUrl}/beamer/${hostState1.quizSlug}/${liveCode}`);
+  assert.equal(protectedBeamerPage.status, 200);
+
+  // Bare beamer cannot unlock with wrong PIN; unlocks with valid code
+  const badBeamerAuth = await emitAck(bareBeamer, 'beamer:auth', { code: '000000' });
+  assert.equal(badBeamerAuth.ok, false);
+  bareBeamer.disconnect();
+
+  // Host starts session -> standby player & protected beamer receive live state automatically
+  const standbyP1ActiveWait = waitForEvent(p1, 'state:player', (s) => s.hasActiveSession === true);
+  const beamerLiveWait = waitForEvent(beamer, 'state:beamer', (s) => s.standby === false && s.isLive === true);
+  assert.equal((await emitAck(host, 'host:startSession', {})).ok, true);
+  await Promise.all([standbyP1ActiveWait, beamerLiveWait]);
 
   // Room code is mandatory & unjoined sockets cannot submit Q&A or reactions
-  const missingCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck' });
+  const missingCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna' });
   assert.equal(missingCodeJoin.ok, false);
-  const wrongCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', branch: 'Innsbruck', joinCode: '000000' });
+  const wrongCodeJoin = await emitAck(p1, 'player:join', { playerId: 'p1-id', name: 'Anna', joinCode: '000000' });
   assert.equal(wrongCodeJoin.ok, false);
   assert.equal((await emitAck(p1, 'qa:submit', { text: 'Unjoined QA?', anonymous: true })).ok, false);
   assert.equal((await emitAck(p1, 'player:reaction', { emoji: '🔥' })).ok, false);
@@ -205,24 +233,35 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const afterSlideReset = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
   assert.equal(afterSlideReset.currentAggregate.responseCount, 0);
 
-  // 7. Create second quiz, verify parallel room join strictly via 6-digit code, set live, duplicate, rename, export
+  // 7. Create second quiz (starts in Standby), start it, join via 6-digit code, stop it & verify code rotation
   const room2HostWait = waitForEvent(host, 'state:host', (s) => s.quizSlug === 'sommerfest-pubquiz');
   const created = await emitAck(host, 'host:createQuiz', { title: 'Sommerfest Pubquiz', template: 'blank' });
   assert.equal(created.ok, true);
   assert.equal(created.slug, 'sommerfest-pubquiz');
   const room2HostState = await room2HostWait;
+  assert.equal(room2HostState.isLive, false);
   const room2Code = room2HostState.joinCode;
   assert.match(room2Code, /^\d{6}$/);
   assert.notEqual(room2Code, liveCode);
 
-  // Connect on / without ?q= and join parallel quiz using only its 6-digit joinCode
+  await emitAck(host, 'host:startSession', { quizId: created.quizId });
+
+  // Connect on / and join parallel quiz using only its 6-digit joinCode
   const pRoom2 = ioClient(baseUrl, { auth: { role: 'player', playerId: 'p-r2' }, transports: ['websocket'] });
   await waitForEvent(pRoom2, 'state:player');
   const joinedR2 = await emitAck(pRoom2, 'player:join', { playerId: 'p-r2', name: 'Clara', joinCode: room2Code });
   assert.equal(joinedR2.ok, true);
   assert.equal(joinedR2.quizSlug, 'sommerfest-pubquiz');
-  assert.equal(joinedR2.isLive, false);
-  // Restore host selection to live quiz before clean shutdown/exports check
+
+  // Stop Quiz 2 -> connected player receives sessionEnded & old joinCode expires
+  const r2EndedWait = waitForEvent(pRoom2, 'player:sessionEnded');
+  const r2StopWait = waitForEvent(host, 'state:host', (s) => s.quizId === created.quizId && s.isLive === false);
+  await emitAck(host, 'host:stopSession', { quizId: created.quizId });
+  await Promise.all([r2EndedWait, r2StopWait]);
+  const stoppedRoomLookup = await fetch(`${baseUrl}/api/room/${room2Code}`);
+  assert.equal(stoppedRoomLookup.status, 404);
+
+  // Restore host selection to primary quiz before clean shutdown/exports check
   await emitAck(host, 'host:selectQuiz', { quizId: hostState1.quizId });
 
   // Clean shutdown of Server #1
@@ -297,10 +336,13 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   });
 
   const host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
-  const beamer = ioClient(baseUrl, { auth: { role: 'beamer' }, transports: ['websocket'] });
-  clients.push(host, beamer);
-  const [matrixHostState] = await Promise.all([waitForEvent(host, 'state:host'), waitForEvent(beamer, 'state:beamer')]);
+  clients.push(host);
+  const matrixHostState = await waitForEvent(host, 'state:host');
   const matrixCode = matrixHostState.joinCode;
+  await emitAck(host, 'host:startSession', {});
+  const beamer = ioClient(baseUrl, { auth: { role: 'beamer', quizSlug: matrixHostState.quizSlug, code: matrixCode }, transports: ['websocket'] });
+  clients.push(beamer);
+  await waitForEvent(beamer, 'state:beamer', (s) => s.isLive === true);
 
   // 1. Kick-while-disconnected + refresh: kicked playerId must NOT auto-restore
   const pKick = ioClient(baseUrl, { auth: { role: 'player', playerId: 'kick-p1' }, transports: ['websocket'] });
@@ -315,7 +357,9 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   clients.push(pKickRefresh);
   const kickedRefreshState = await waitForEvent(pKickRefresh, 'state:player');
   assert.equal(kickedRefreshState.myPlayer, null);
-  assert.equal(kickedRefreshState.playerCount, 0);
+  assert.equal(kickedRefreshState.hasActiveSession, true);
+  const afterKickHost = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
+  assert.equal(afterKickHost.playerCount, 0);
   pKickRefresh.disconnect();
 
   // Active non-kicked player stays connected on refresh even while joinLocked is true
@@ -446,10 +490,22 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   const reactOn = await emitAck(pStayRefresh, 'player:reaction', { emoji: '👏' });
   assert.equal(reactOn.ok, true);
 
-  // CSV formula neutralization check
+  // CSV formula neutralization check & stopSession preserves export data while switching beamer to standby
   await emitAck(host, 'host:toggleOption', { option: 'allowAnytimeQa', value: true });
   const formulaQa = await emitAck(pStayRefresh, 'qa:submit', { text: '=1+1 formula', anonymous: false });
   assert.equal(formulaQa.ok, true);
+
+  const beamerStopWait = waitForEvent(beamer, 'state:beamer', (s) => s.standby === true && s.isLive === false);
+  await emitAck(host, 'host:stopSession', {});
+  const beamerAfterStop = await beamerStopWait;
+  assert.equal(beamerAfterStop.joinCode, undefined);
+
+  // Old Beamer code is now expired on fresh connect
+  const expiredBeamer = ioClient(baseUrl, { auth: { role: 'beamer', quizSlug: matrixHostState.quizSlug, code: matrixCode }, transports: ['websocket'] });
+  clients.push(expiredBeamer);
+  const expiredLock = await waitForEvent(expiredBeamer, 'beamer:locked');
+  assert.match(expiredLock.error, /Ungültiger/);
+
   const csvFormulaRes = await fetch(`${baseUrl}/api/host/export.csv`, { headers: { 'x-host-pin': '2026' } });
   assert.equal(csvFormulaRes.headers.get('cache-control'), 'no-store');
   const csvFormulaText = await csvFormulaRes.text();

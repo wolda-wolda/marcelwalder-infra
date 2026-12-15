@@ -35,13 +35,12 @@ function waitForEvent(socket, event, predicate = () => true, timeoutMs = 12000) 
 
 async function run200PlayerSuite({ baseUrl, distinctIps }) {
   const host = ioClient(baseUrl, { auth: { role: 'host', pin: '9988' }, transports: ['websocket'] });
-  const beamer = ioClient(baseUrl, { auth: { role: 'beamer' }, transports: ['websocket'] });
-  const [hostState] = await Promise.all([
-    waitForEvent(host, 'state:host'),
-    waitForEvent(beamer, 'state:beamer')
-  ]);
+  const hostState = await waitForEvent(host, 'state:host');
   const liveJoinCode = hostState.joinCode;
   assert.match(liveJoinCode, /^\d{6}$/);
+  await emitAck(host, 'host:startSession', {});
+  const beamer = ioClient(baseUrl, { auth: { role: 'beamer', quizSlug: hostState.quizSlug, code: liveJoinCode }, transports: ['websocket'] });
+  await waitForEvent(beamer, 'state:beamer', (s) => s.isLive === true);
 
   const N = 200;
   const players = [];
