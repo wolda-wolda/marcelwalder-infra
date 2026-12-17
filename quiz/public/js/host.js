@@ -43,11 +43,11 @@ function syncEditorDirtyUi() {
   if (sticky) sticky.hidden = !editorDirty;
   const toolbarSave = document.getElementById('editor-toolbar-save');
   if (toolbarSave) {
-    toolbarSave.replaceChildren(
+    toolbarSave.replaceChildren(...[
       icon('save', 16),
       el('span', {}, 'Änderungen speichern'),
       editorDirty ? el('span', { class: 'editor-dirty-dot', 'aria-hidden': 'true' }) : null
-    );
+    ].filter(Boolean));
   }
 }
 

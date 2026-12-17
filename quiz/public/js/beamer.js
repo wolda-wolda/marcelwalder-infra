@@ -284,11 +284,11 @@ function renderCornerQr() {
     document.body.classList.remove('has-qr-corner');
     return;
   }
-  qrCorner.replaceChildren(
+  qrCorner.replaceChildren(...[
     qrData.svgNode.cloneNode(true),
     el('div', { class: 'qr-corner__url' }, cleanUrl(qrData.url)),
     state.joinCode ? el('div', { class: 'qr-corner__code' }, formatJoinCode(state.joinCode)) : null
-  );
+  ].filter(Boolean));
   qrCorner.hidden = false;
   document.body.classList.add('has-qr-corner');
 }
