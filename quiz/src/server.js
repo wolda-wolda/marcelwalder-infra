@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { Server as SocketIOServer } from 'socket.io';
 import { renderSVG } from 'uqr';
 import { QuizStore } from './store.js';
@@ -36,7 +37,9 @@ function getLanIp() {
 
 export function resolveJoinUrl(req, publicUrlOverride = process.env.PUBLIC_URL) {
   if (publicUrlOverride && publicUrlOverride.trim()) {
-    return publicUrlOverride.trim().replace(/\/+$/, '');
+    let trimmed = publicUrlOverride.trim();
+    while (trimmed.endsWith('/')) trimmed = trimmed.slice(0, -1);
+    return trimmed;
   }
   const protoHeader = req.get('x-forwarded-proto');
   const proto = protoHeader ? protoHeader.split(',')[0].trim() : req.protocol || 'http';
@@ -242,10 +245,24 @@ export async function createAppServer({
     return slug ? store.resolveQuizBySlug(slug) : store.getPrimaryQuiz();
   }
 
+  const publicRouteLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 600,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false
+  });
+  const hostApiLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { ok: false, error: 'Zu viele Anfragen. Bitte kurz warten.' }
+  });
+
   // Static frontend routes
   app.use(express.static(PUBLIC_DIR, { extensions: ['html'] }));
-  app.get(['/beamer', '/beamer/:slug/:code'], (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'beamer.html')));
-  app.get('/host', (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'host.html')));
+  app.get(['/beamer', '/beamer/:slug/:code'], publicRouteLimiter, (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'beamer.html')));
+  app.get('/host', publicRouteLimiter, (_req, res) => res.sendFile(path.join(PUBLIC_DIR, 'host.html')));
 
   // Public API
   app.get('/health', (_req, res) => {
@@ -268,7 +285,7 @@ export async function createAppServer({
     }
   });
 
-  app.get('/api/room/:code', (req, res) => {
+  app.get('/api/room/:code', publicRouteLimiter, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     if (isAuthRateLimited(roomAuthFailures, ip)) {
@@ -290,7 +307,7 @@ export async function createAppServer({
   });
 
   // Host Auth & REST Endpoints
-  app.post('/api/host/auth', (req, res) => {
+  app.post('/api/host/auth', hostApiLimiter, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     if (isAuthRateLimited(hostAuthFailures, ip)) {
@@ -305,37 +322,37 @@ export async function createAppServer({
     return res.json({ ok: true });
   });
 
-  app.get('/api/host/state', requireHostPin, (req, res) => {
+  app.get('/api/host/state', hostApiLimiter, requireHostPin, (req, res) => {
     const quiz = resolveQuizForReq(req);
     res.json(store.getHostState(quiz.id, getSystemMetrics()));
   });
 
-  app.get('/api/host/metrics', requireHostPin, (_req, res) => {
+  app.get('/api/host/metrics', hostApiLimiter, requireHostPin, (_req, res) => {
     res.json(getSystemMetrics());
   });
 
-  app.get('/api/host/export.md', requireHostPin, (req, res) => {
+  app.get('/api/host/export.md', hostApiLimiter, requireHostPin, (req, res) => {
     const quiz = resolveQuizForReq(req);
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${quiz.slug}-auswertung.md"`);
     res.send(store.exportMarkdown(quiz.id));
   });
 
-  app.get('/api/host/export.csv', requireHostPin, (req, res) => {
+  app.get('/api/host/export.csv', hostApiLimiter, requireHostPin, (req, res) => {
     const quiz = resolveQuizForReq(req);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${quiz.slug}-auswertung.csv"`);
     res.send(store.exportCsv(quiz.id));
   });
 
-  app.get('/api/host/deck.json', requireHostPin, (req, res) => {
+  app.get('/api/host/deck.json', hostApiLimiter, requireHostPin, (req, res) => {
     const quiz = resolveQuizForReq(req);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${quiz.slug}-deck.json"`);
     res.send(JSON.stringify(quiz.slides, null, 2));
   });
 
-  app.post('/api/host/deck', requireHostPin, (req, res) => {
+  app.post('/api/host/deck', hostApiLimiter, requireHostPin, (req, res) => {
     try {
       const quiz = resolveQuizForReq(req);
       const slides = Array.isArray(req.body) ? req.body : req.body?.slides;

@@ -487,6 +487,8 @@ export function confirmDialog({
   });
 }
 
+let promptCounter = 0;
+
 export function promptDialog({
   title,
   body = '',
@@ -498,7 +500,8 @@ export function promptDialog({
   extraSelect = null
 }) {
   return new Promise((resolve) => {
-    const uid = Math.random().toString(36).slice(2, 8);
+    promptCounter += 1;
+    const uid = String(promptCounter);
     const titleId = `dlg-p-title-${uid}`;
     const inputId = `dlg-p-input-${uid}`;
     const hintId = `dlg-p-hint-${uid}`;
