@@ -31,6 +31,7 @@ export class QuizDatabase {
         reactions_enabled INTEGER NOT NULL DEFAULT 1,
         join_locked INTEGER NOT NULL DEFAULT 0,
         quiz_locked INTEGER NOT NULL DEFAULT 0,
+        auto_leaderboard INTEGER NOT NULL DEFAULT 1,
         revealed_slide_ids_json TEXT NOT NULL DEFAULT '[]',
         slides_json TEXT NOT NULL DEFAULT '[]',
         created_at INTEGER NOT NULL,
@@ -86,6 +87,9 @@ export class QuizDatabase {
     if (!cols.has('quiz_locked')) {
       this.db.exec('ALTER TABLE quizzes ADD COLUMN quiz_locked INTEGER NOT NULL DEFAULT 0');
     }
+    if (!cols.has('auto_leaderboard')) {
+      this.db.exec('ALTER TABLE quizzes ADD COLUMN auto_leaderboard INTEGER NOT NULL DEFAULT 1');
+    }
     this.db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_quizzes_join_code ON quizzes(join_code)');
 
     this.stmt = {
@@ -98,9 +102,9 @@ export class QuizDatabase {
         INSERT INTO quizzes (
           id, slug, join_code, title, is_live, mode, current_slide_index, slide_phase,
           slide_started_at, slide_ends_at, allow_anytime_qa, show_qr_overlay,
-          hide_results, reactions_enabled, join_locked, quiz_locked, revealed_slide_ids_json,
+          hide_results, reactions_enabled, join_locked, quiz_locked, auto_leaderboard, revealed_slide_ids_json,
           slides_json, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           slug = excluded.slug,
           join_code = excluded.join_code,
@@ -117,6 +121,7 @@ export class QuizDatabase {
           reactions_enabled = excluded.reactions_enabled,
           join_locked = excluded.join_locked,
           quiz_locked = excluded.quiz_locked,
+          auto_leaderboard = excluded.auto_leaderboard,
           revealed_slide_ids_json = excluded.revealed_slide_ids_json,
           slides_json = excluded.slides_json,
           updated_at = excluded.updated_at

@@ -47,6 +47,7 @@
     rsync_opts:
       - "--exclude=node_modules/"
       - "--exclude=data/state.json*"
+      - "--exclude=data/*.db*"
       - "--exclude=test/"
       - "--chown=root:root"
       - "--chmod=D755,F644"

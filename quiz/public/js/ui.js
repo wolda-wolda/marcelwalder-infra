@@ -1,4 +1,271 @@
-// Self-hosted Popover/Dialog/Validation helpers (strict CSP, zero external requests)
+// Self-hosted UI Primitives, SVG Line Icons, Popover/Dialog/Validation helpers (strict CSP)
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Consistent 24x24 Lucide-style line icons (stroke-width 1.5, currentColor)
+const ICON_DEFS = {
+  play: [['polygon', { points: '6 4 20 12 6 20 6 4' }]],
+  stop: [['rect', { x: '5', y: '5', width: '14', height: '14', rx: '2' }]],
+  pause: [
+    ['rect', { x: '6', y: '4', width: '4', height: '16', rx: '1' }],
+    ['rect', { x: '14', y: '4', width: '4', height: '16', rx: '1' }]
+  ],
+  lock: [
+    ['rect', { x: '4', y: '11', width: '16', height: '10', rx: '2' }],
+    ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }]
+  ],
+  unlock: [
+    ['rect', { x: '4', y: '11', width: '16', height: '10', rx: '2' }],
+    ['path', { d: 'M8 11V7a4 4 0 0 1 7.4-2' }]
+  ],
+  'rotate-ccw': [
+    ['path', { d: 'M3 12a9 9 0 1 0 3-6.7L3 8' }],
+    ['path', { d: 'M3 3v5h5' }]
+  ],
+  refresh: [
+    ['path', { d: 'M21 12a9 9 0 1 1-2.6-6.4L21 8' }],
+    ['path', { d: 'M21 3v5h-5' }]
+  ],
+  'chevron-left': [['path', { d: 'm15 18-6-6 6-6' }]],
+  'chevron-right': [['path', { d: 'm9 18 6-6-6-6' }]],
+  'chevron-up': [['path', { d: 'm18 15-6-6-6 6' }]],
+  'chevron-down': [['path', { d: 'm6 9 6 6 6-6' }]],
+  'arrow-left': [
+    ['path', { d: 'M19 12H5' }],
+    ['path', { d: 'm12 19-7-7 7-7' }]
+  ],
+  'arrow-right': [
+    ['path', { d: 'M5 12h14' }],
+    ['path', { d: 'm12 5 7 7-7 7' }]
+  ],
+  'arrow-up': [
+    ['path', { d: 'M12 19V5' }],
+    ['path', { d: 'm5 12 7-7 7 7' }]
+  ],
+  'arrow-down': [
+    ['path', { d: 'M12 5v14' }],
+    ['path', { d: 'm19 12-7 7-7-7' }]
+  ],
+  'external-link': [
+    ['path', { d: 'M15 3h6v6' }],
+    ['path', { d: 'M10 14 21 3' }],
+    ['path', { d: 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6' }]
+  ],
+  pin: [
+    ['path', { d: 'M12 17v5' }],
+    ['path', { d: 'M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z' }]
+  ],
+  check: [['path', { d: 'M20 6 9 17l-5-5' }]],
+  'check-circle': [
+    ['circle', { cx: '12', cy: '12', r: '9' }],
+    ['path', { d: 'm9 12 2 2 4-4' }]
+  ],
+  clock: [
+    ['circle', { cx: '12', cy: '12', r: '9' }],
+    ['path', { d: 'M12 7v5l3 2' }]
+  ],
+  'alert-triangle': [
+    ['path', { d: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z' }],
+    ['path', { d: 'M12 9v4' }],
+    ['path', { d: 'M12 17h.01' }]
+  ],
+  eye: [
+    ['path', { d: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z' }],
+    ['circle', { cx: '12', cy: '12', r: '3' }]
+  ],
+  'eye-off': [
+    ['path', { d: 'M9.88 9.88a3 3 0 1 0 4.24 4.24' }],
+    ['path', { d: 'M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68' }],
+    ['path', { d: 'M6.61 6.61A13.53 13.53 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61' }],
+    ['path', { d: 'M2 2l20 20' }]
+  ],
+  x: [
+    ['path', { d: 'M18 6 6 18' }],
+    ['path', { d: 'm6 6 12 12' }]
+  ],
+  plus: [
+    ['path', { d: 'M12 5v14' }],
+    ['path', { d: 'M5 12h14' }]
+  ],
+  copy: [
+    ['rect', { x: '9', y: '9', width: '12', height: '12', rx: '2' }],
+    ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }]
+  ],
+  trash: [
+    ['path', { d: 'M3 6h18' }],
+    ['path', { d: 'M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2' }],
+    ['path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }],
+    ['path', { d: 'M10 11v6' }],
+    ['path', { d: 'M14 11v6' }]
+  ],
+  edit: [
+    ['path', { d: 'M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z' }]
+  ],
+  download: [
+    ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
+    ['path', { d: 'm7 10 5 5 5-5' }],
+    ['path', { d: 'M12 15V3' }]
+  ],
+  upload: [
+    ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
+    ['path', { d: 'm17 8-5-5-5 5' }],
+    ['path', { d: 'M12 3v12' }]
+  ],
+  'qr-code': [
+    ['rect', { x: '3', y: '3', width: '7', height: '7', rx: '1' }],
+    ['rect', { x: '14', y: '3', width: '7', height: '7', rx: '1' }],
+    ['rect', { x: '3', y: '14', width: '7', height: '7', rx: '1' }],
+    ['path', { d: 'M14 14h3v3h-3z' }],
+    ['path', { d: 'M20 14v3h-3' }],
+    ['path', { d: 'M14 20h7' }]
+  ],
+  'volume-2': [
+    ['polygon', { points: '11 5 6 9 2 9 2 15 6 15 11 19 11 5' }],
+    ['path', { d: 'M15.54 8.46a5 5 0 0 1 0 7.07' }],
+    ['path', { d: 'M19.07 4.93a10 10 0 0 1 0 14.14' }]
+  ],
+  'volume-x': [
+    ['polygon', { points: '11 5 6 9 2 9 2 15 6 15 11 19 11 5' }],
+    ['path', { d: 'm22 9-6 6' }],
+    ['path', { d: 'm16 9 6 6' }]
+  ],
+  sun: [
+    ['circle', { cx: '12', cy: '12', r: '4' }],
+    ['path', { d: 'M12 2v2' }],
+    ['path', { d: 'M12 20v2' }],
+    ['path', { d: 'm4.93 4.93 1.41 1.41' }],
+    ['path', { d: 'm17.66 17.66 1.41 1.41' }],
+    ['path', { d: 'M2 12h2' }],
+    ['path', { d: 'M20 12h2' }],
+    ['path', { d: 'm6.34 17.66-1.41 1.41' }],
+    ['path', { d: 'm19.07 4.93-1.41 1.41' }]
+  ],
+  moon: [
+    ['path', { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z' }]
+  ],
+  maximize: [
+    ['path', { d: 'M8 3H5a2 2 0 0 0-2 2v3' }],
+    ['path', { d: 'M21 8V5a2 2 0 0 0-2-2h-3' }],
+    ['path', { d: 'M3 16v3a2 2 0 0 0 2 2h3' }],
+    ['path', { d: 'M16 21h3a2 2 0 0 0 2-2v-3' }]
+  ],
+  minimize: [
+    ['path', { d: 'M8 3v3a2 2 0 0 1-2 2H3' }],
+    ['path', { d: 'M21 8h-3a2 2 0 0 1-2-2V3' }],
+    ['path', { d: 'M3 16h3a2 2 0 0 1 2 2v3' }],
+    ['path', { d: 'M16 21v-3a2 2 0 0 1 2-2h3' }]
+  ],
+  trophy: [
+    ['path', { d: 'M6 9H4.5a2.5 2.5 0 0 1 0-5H6' }],
+    ['path', { d: 'M18 9h1.5a2.5 2.5 0 0 0 0-5H18' }],
+    ['path', { d: 'M4 22h16' }],
+    ['path', { d: 'M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22' }],
+    ['path', { d: 'M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22' }],
+    ['path', { d: 'M18 2H6v7a6 6 0 0 0 12 0V2Z' }]
+  ],
+  award: [
+    ['circle', { cx: '12', cy: '8', r: '6' }],
+    ['path', { d: 'M15.477 12.89 17 22l-5-3-5 3 1.523-9.11' }]
+  ],
+  users: [
+    ['path', { d: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2' }],
+    ['circle', { cx: '9', cy: '7', r: '4' }],
+    ['path', { d: 'M22 21v-2a4 4 0 0 0-3-3.87' }],
+    ['path', { d: 'M16 3.13a4 4 0 0 1 0 7.75' }]
+  ],
+  'message-square': [
+    ['path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }]
+  ],
+  layers: [
+    ['polygon', { points: '12 2 2 7 12 12 22 7 12 2' }],
+    ['path', { d: 'm2 17 10 5 10-5' }],
+    ['path', { d: 'm2 12 10 5 10-5' }]
+  ],
+  save: [
+    ['path', { d: 'M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z' }],
+    ['path', { d: 'M17 21v-8H7v8' }],
+    ['path', { d: 'M7 3v5h8' }]
+  ],
+  radio: [
+    ['circle', { cx: '12', cy: '12', r: '2' }],
+    ['path', { d: 'M16.24 7.76a6 6 0 0 1 0 8.49' }],
+    ['path', { d: 'M7.76 16.24a6 6 0 0 1 0-8.49' }],
+    ['path', { d: 'M19.07 4.93a10 10 0 0 1 0 14.14' }],
+    ['path', { d: 'M4.93 19.07a10 10 0 0 1 0-14.14' }]
+  ]
+};
+
+export const ICON_NAMES = Object.keys(ICON_DEFS);
+
+export function icon(name, size = 16, opts = {}) {
+  const shapes = ICON_DEFS[name];
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('class', opts.className ? `ui-icon ${opts.className}` : 'ui-icon');
+  if (opts.label) {
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', opts.label);
+  } else {
+    svg.setAttribute('aria-hidden', 'true');
+  }
+  if (shapes) {
+    for (const [tag, attrs] of shapes) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        node.setAttribute(k, String(v));
+      }
+      svg.append(node);
+    }
+  }
+  return svg;
+}
+
+export function brandMark(size = 24) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 64 64');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.setAttribute('class', 'brand-mark');
+
+  const rect = document.createElementNS(SVG_NS, 'rect');
+  rect.setAttribute('width', '64');
+  rect.setAttribute('height', '64');
+  rect.setAttribute('rx', '14');
+  rect.setAttribute('fill', '#3730A3');
+
+  const ring = document.createElementNS(SVG_NS, 'circle');
+  ring.setAttribute('cx', '30');
+  ring.setAttribute('cy', '30');
+  ring.setAttribute('r', '14');
+  ring.setAttribute('fill', 'none');
+  ring.setAttribute('stroke', '#FFFFFF');
+  ring.setAttribute('stroke-width', '6');
+
+  const tail = document.createElementNS(SVG_NS, 'path');
+  tail.setAttribute('d', 'M40 40l10 10');
+  tail.setAttribute('stroke', '#FFFFFF');
+  tail.setAttribute('stroke-width', '6');
+  tail.setAttribute('stroke-linecap', 'round');
+
+  const cue = document.createElementNS(SVG_NS, 'circle');
+  cue.setAttribute('cx', '48');
+  cue.setAttribute('cy', '16');
+  cue.setAttribute('r', '5');
+  cue.setAttribute('fill', '#2DD4BF');
+
+  svg.append(rect, ring, tail, cue);
+  return svg;
+}
 
 export function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -47,7 +314,7 @@ export function spawnFloatingReaction(emoji) {
     style: { left: `${left.toFixed(1)}%` }
   }, emoji);
   reactionLayerEl.append(node);
-  setTimeout(() => node.remove(), 2300);
+  setTimeout(() => node.remove(), 2200);
 }
 
 export const SLIDE_TYPE_LABELS = {
@@ -61,23 +328,24 @@ export const SLIDE_TYPE_LABELS = {
   qa: 'Q&A & Ideen'
 };
 
-export const TILE_COLORS = ['#4338CA', '#0F766E', '#D97706', '#BE123C', '#7C3AED', '#0369A1'];
+export const TILE_COLORS = ['#3730A3', '#0F766E', '#B45309', '#BE123C', '#6D28D9', '#0369A1'];
 
-// Persistent Toast Notifications (popover="manual")
+// Persistent Toast Notifications (top-layer container via popover="manual")
 let toastRegion = null;
 let liveAnnouncer = null;
 let toastCounter = 0;
 
 function ensureToastRegion() {
-  if (!toastRegion) {
+  if (!toastRegion || !toastRegion.isConnected) {
     toastRegion = el('div', {
       class: 'toast-region',
       role: 'region',
-      'aria-label': 'Benachrichtigungen'
+      'aria-label': 'Benachrichtigungen',
+      popover: 'manual'
     });
     document.body.append(toastRegion);
   }
-  if (!liveAnnouncer) {
+  if (!liveAnnouncer || !liveAnnouncer.isConnected) {
     const context = el('p', { class: 'visually-hidden' }, 'Statusmeldungen');
     liveAnnouncer = el('div', {
       id: 'toast-live-announcer',
@@ -97,57 +365,62 @@ export function showToast(message, variant = 'info', durationMs = 4500) {
   const toastId = `toast-${++toastCounter}`;
   const priorFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
+  let timer = null;
+  let dismissed = false;
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    clearTimeout(timer);
+    const hadFocus = toast.contains(document.activeElement);
+    toast.remove();
+    if (toastRegion.childElementCount === 0) {
+      try { toastRegion.hidePopover?.(); } catch {}
+      toastRegion.classList.remove(':popover-open');
+    }
+    if (hadFocus) {
+      const nextBtn = toastRegion.querySelector('.toast__close');
+      if (nextBtn) nextBtn.focus();
+      else if (priorFocus && priorFocus.isConnected) priorFocus.focus();
+    }
+  };
+
   const textSpan = el('span', {}, message);
   const closeBtn = el('button', {
     type: 'button',
     class: 'toast__close',
-    popovertarget: toastId,
-    popovertargetaction: 'hide',
-    'aria-label': 'Schließen'
-  }, '✕');
+    'aria-label': 'Schließen',
+    onClick: dismiss
+  }, icon('x', 16));
 
   const toast = el('div', {
     id: toastId,
-    class: `toast ${variant === 'error' ? 'toast--error' : variant === 'success' ? 'toast--success' : ''}`,
-    popover: 'manual'
+    class: `toast ${variant === 'error' ? 'toast--error' : variant === 'success' ? 'toast--success' : ''}`
   }, textSpan, closeBtn);
 
   toastRegion.append(toast);
 
-  let timer = null;
   const scheduleHide = () => {
     clearTimeout(timer);
     if (durationMs <= 0) return;
     timer = setTimeout(() => {
       if (toast.contains(document.activeElement)) return;
-      try { toast.hidePopover?.(); } catch {}
+      dismiss();
     }, durationMs);
   };
 
   toast.addEventListener('focusin', () => clearTimeout(timer));
   toast.addEventListener('focusout', () => {
     setTimeout(() => {
-      if (!toast.contains(document.activeElement)) scheduleHide();
+      if (!dismissed && !toast.contains(document.activeElement)) scheduleHide();
     }, 50);
   });
 
-  toast.addEventListener('toggle', (e) => {
-    if (e.newState === 'closed') {
-      clearTimeout(timer);
-      const hadFocus = toast.contains(document.activeElement);
-      toast.remove();
-      if (hadFocus) {
-        const nextBtn = toastRegion.querySelector('.toast__close');
-        if (nextBtn) nextBtn.focus();
-        else if (priorFocus && priorFocus.isConnected) priorFocus.focus();
-      }
-    }
-  });
-
   try {
-    toast.showPopover?.();
+    if (!toastRegion.matches(':popover-open')) {
+      toastRegion.showPopover?.();
+    }
   } catch {
-    toast.classList.add(':popover-open');
+    toastRegion.classList.add(':popover-open');
   }
 
   if (typeof document.ariaNotify === 'function') {
@@ -218,7 +491,7 @@ export function promptDialog({
   title,
   body = '',
   label = 'Bezeichnung',
-  hint = '2–80 Zeichen.',
+  hint = '2 bis 80 Zeichen',
   defaultValue = '',
   confirmLabel = 'Speichern',
   cancelLabel = 'Abbrechen',
@@ -256,8 +529,8 @@ export function promptDialog({
         el('span', { id: hintId, class: 'hint' }, hint),
         input,
         el('div', { id: errId, class: 'error-msg' },
-          el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
-          ' Bitte gib mindestens 2 Zeichen ein.'
+          icon('alert-triangle', 16),
+          el('span', {}, 'Mindestens 2 Zeichen eingeben')
         )
       ),
       selectEl

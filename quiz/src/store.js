@@ -241,6 +241,7 @@ export class QuizStore {
       reactionsEnabled: true,
       joinLocked: false,
       quizLocked: false,
+      autoLeaderboard: true,
       revealedSlideIds: Array.isArray(legacy?.revealedSlideIds) ? legacy.revealedSlideIds : [],
       slides,
       players: {},
@@ -352,6 +353,7 @@ export class QuizStore {
       reactionsEnabled: Boolean(row.reactions_enabled),
       joinLocked: Boolean(row.join_locked),
       quizLocked: Boolean(row.quiz_locked),
+      autoLeaderboard: row.auto_leaderboard !== 0,
       revealedSlideIds,
       slides,
       players,
@@ -381,6 +383,7 @@ export class QuizStore {
       quiz.reactionsEnabled ? 1 : 0,
       quiz.joinLocked ? 1 : 0,
       quiz.quizLocked ? 1 : 0,
+      quiz.autoLeaderboard === false ? 0 : 1,
       JSON.stringify(quiz.revealedSlideIds),
       JSON.stringify(quiz.slides),
       quiz.createdAt,
@@ -577,6 +580,7 @@ export class QuizStore {
       reactionsEnabled: true,
       joinLocked: false,
       quizLocked: false,
+      autoLeaderboard: true,
       revealedSlideIds: [],
       slides: chosenSlides,
       players: {},
@@ -1114,7 +1118,7 @@ export class QuizStore {
 
   toggleOption(quizId, option, value) {
     const quiz = this.requireQuiz(quizId);
-    const allowed = new Set(['allowAnytimeQa', 'showQrOverlay', 'hideResults', 'reactionsEnabled', 'joinLocked', 'quizLocked']);
+    const allowed = new Set(['allowAnytimeQa', 'showQrOverlay', 'hideResults', 'reactionsEnabled', 'joinLocked', 'quizLocked', 'autoLeaderboard']);
     if (!allowed.has(option)) throw new Error('Unbekannte Option.');
     quiz[option] = typeof value === 'boolean' ? value : !quiz[option];
     if (option === 'quizLocked') {
@@ -1620,6 +1624,7 @@ export class QuizStore {
       reactionsEnabled: quiz.reactionsEnabled,
       joinLocked: quiz.joinLocked,
       quizLocked: quiz.quizLocked,
+      autoLeaderboard: quiz.autoLeaderboard !== false,
       revealedSlideIds: quiz.revealedSlideIds,
       playerCount: Object.keys(quiz.players).length,
       connectedCount: Object.values(quiz.players).filter((p) => p.connected).length,

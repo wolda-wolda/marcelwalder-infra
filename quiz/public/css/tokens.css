@@ -1,58 +1,189 @@
 :root {
-  /* Neutral Event & Live Quiz Palette (Slate + Indigo + Teal) */
-  --bg: #F8FAFC;
+  color-scheme: light;
+
+  /* 4px Spacing Scale */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Neutral Stage-Slate Ramp (Light) */
+  --bg: #F6F8FB;
   --surface: #FFFFFF;
-  --surface-muted: #F1F5F9;
+  --surface-muted: #EEF2F6;
+  --surface-subtle: #F1F5F9;
   --surface-elevated: #FFFFFF;
+  --dock-bg: rgba(246, 248, 251, 0.94);
+
+  /* Three Text Roles (WCAG AA 4.5:1+ on surfaces) */
   --ink: #0F172A;
-  --ink-muted: #475569;
-  --border: #E2E8F0;
-  --border-strong: #CBD5E1;
+  --ink-secondary: #334155;
+  --ink-muted: #526074;
 
-  --accent: #4338CA;
-  --accent-hover: #3730A3;
+  /* Quiet Hairlines & 3:1+ Control Borders */
+  --border: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --border-control: #7B889C;
+
+  /* Primary Accent: Studio Indigo (9.3:1 with white) */
+  --accent: #3730A3;
+  --accent-hover: #2E288A;
   --accent-soft: #EEF2FF;
-  --accent-border: rgba(67, 56, 202, 0.24);
-  --accent-ring: rgba(67, 56, 202, 0.28);
+  --accent-ink: #3730A3;
+  --accent-border: rgba(55, 48, 163, 0.22);
+  --accent-ring: rgba(55, 48, 163, 0.34);
 
+  /* Secondary Accent: Signal Teal (5.4:1 with white) */
   --teal: #0F766E;
-  --teal-hover: #115E59;
-  --teal-soft: #F0FDFA;
+  --teal-hover: #0D5F59;
+  --teal-soft: #EDFBF8;
+  --teal-ink: #0F766E;
   --teal-border: rgba(15, 118, 110, 0.24);
 
-  /* Legacy token aliases mapped to neutral palette */
+  /* Semantic States (Toned to ramp, 4.5:1+ contrast) */
+  --warn: #B45309;
+  --warn-soft: #FFFBEB;
+  --warn-ink: #92400E;
+  --warn-border: rgba(180, 83, 9, 0.24);
+
+  --success: #15803D;
+  --success-soft: #ECFDF3;
+  --success-ink: #166534;
+  --success-border: rgba(21, 128, 61, 0.24);
+
+  --danger: #B91C1C;
+  --danger-hover: #991B1B;
+  --danger-soft: #FEF2F2;
+  --danger-ink: #991B1B;
+  --danger-border: rgba(185, 28, 28, 0.24);
+
+  /* Adaptive Button & Focus Tokens */
+  --btn-primary-bg: #3730A3;
+  --btn-primary-hover: #2E288A;
+  --btn-primary-ink: #FFFFFF;
+  --btn-teal-bg: #0F766E;
+  --btn-teal-hover: #0D5F59;
+  --btn-teal-ink: #FFFFFF;
+  --focus-ring: #3730A3;
+
+  /* Backward-Compatible Legacy Token Aliases */
   --crimson: var(--accent);
   --crimson-hover: var(--accent-hover);
   --crimson-soft: var(--accent-soft);
   --petrol: var(--teal);
   --petrol-hover: var(--teal-hover);
   --petrol-soft: var(--teal-soft);
+  --ochre: var(--warn);
+  --ochre-soft: var(--warn-soft);
 
-  --ochre: #D97706;
-  --ochre-soft: #FEF3C7;
-
-  --success: #15803D;
-  --success-soft: #DCFCE7;
-  --danger: #B91C1C;
-  --danger-soft: #FEE2E2;
-
-  /* Tile option colors (WCAG-readable pairs) */
-  --opt-0: #4338CA;
+  /* Answer Tile & Chart Series Palette (all >= 5.0:1 with white text) */
+  --opt-0: #3730A3;
   --opt-1: #0F766E;
-  --opt-2: #D97706;
+  --opt-2: #B45309;
   --opt-3: #BE123C;
-  --opt-4: #7C3AED;
+  --opt-4: #6D28D9;
   --opt-5: #0369A1;
 
+  /* Nested Radius System (inner = outer - padding, min 4px) */
+  --radius-xs: 6px;
   --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  /* Restrained Neutral Depth (Floating layers only) */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.07);
-  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.12);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.14);
 
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Self-Hosted Typography Stack */
+  --font-sans: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-stage: clamp(2rem, 3.2vw, 3rem);
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+
+  /* Unified Motion Curve & Durations */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 140ms;
+  --dur-med: 200ms;
+  --dur-slow: 320ms;
+}
+
+/* Dark Auditorium Stage Theme (Beamer Dark Mode) */
+.is-dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0B111E;
+  --surface: #121A2B;
+  --surface-muted: #1A2438;
+  --surface-subtle: #162033;
+  --surface-elevated: #1E293B;
+  --dock-bg: rgba(11, 17, 30, 0.94);
+
+  --ink: #F1F5F9;
+  --ink-secondary: #CBD5E1;
+  --ink-muted: #94A3B8;
+
+  --border: rgba(241, 245, 249, 0.10);
+  --border-strong: rgba(241, 245, 249, 0.20);
+  --border-control: #64748B;
+
+  --accent: #818CF8;
+  --accent-hover: #A5B4FC;
+  --accent-soft: rgba(129, 140, 248, 0.16);
+  --accent-ink: #C7D2FE;
+  --accent-border: rgba(129, 140, 248, 0.32);
+  --accent-ring: rgba(129, 140, 248, 0.42);
+
+  --teal: #2DD4BF;
+  --teal-hover: #5EEAD4;
+  --teal-soft: rgba(45, 212, 191, 0.15);
+  --teal-ink: #5EEAD4;
+  --teal-border: rgba(45, 212, 191, 0.32);
+
+  --warn: #FBBF24;
+  --warn-soft: rgba(251, 191, 36, 0.15);
+  --warn-ink: #FDE68A;
+  --warn-border: rgba(251, 191, 36, 0.32);
+
+  --success: #4ADE80;
+  --success-soft: rgba(74, 222, 128, 0.16);
+  --success-ink: #86EFAC;
+  --success-border: rgba(74, 222, 128, 0.32);
+
+  --danger: #F87171;
+  --danger-hover: #FCA5A5;
+  --danger-soft: rgba(248, 113, 113, 0.16);
+  --danger-ink: #FECACA;
+  --danger-border: rgba(248, 113, 113, 0.32);
+
+  /* Crisp off-white primary control on dark stage */
+  --btn-primary-bg: #F1F5F9;
+  --btn-primary-hover: #FFFFFF;
+  --btn-primary-ink: #0F172A;
+  --btn-teal-bg: #0F766E;
+  --btn-teal-hover: #115E59;
+  --btn-teal-ink: #FFFFFF;
+  --focus-ring: #A5B4FC;
+
+  --shadow-sm: none;
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.48);
 }

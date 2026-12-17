@@ -91,36 +91,37 @@ export async function createAppServer({
   }, 2000);
   cpuTimer.unref?.();
 
-  // Simple in-memory rate limit on failed host PIN attempts
-  const authFailures = new Map();
+  // Separate in-memory rate limits for host PIN vs. room-code auth so venue-NAT room typos never lock out the Host
+  const hostAuthFailures = new Map();
+  const roomAuthFailures = new Map();
   const AUTH_WINDOW_MS = 5 * 60 * 1000;
   const AUTH_MAX_FAILS = 15;
-  function isAuthRateLimited(ip) {
-    const entry = authFailures.get(ip);
+  function isAuthRateLimited(bucket, ip) {
+    const entry = bucket.get(ip);
     if (!entry) return false;
     if (Date.now() - entry.firstAt > AUTH_WINDOW_MS) {
-      authFailures.delete(ip);
+      bucket.delete(ip);
       return false;
     }
     return entry.count >= AUTH_MAX_FAILS;
   }
-  function recordAuthFailure(ip) {
+  function recordAuthFailure(bucket, ip) {
     const now = Date.now();
-    if (authFailures.size > 5000) {
-      for (const [k, v] of authFailures.entries()) {
-        if (now - v.firstAt > AUTH_WINDOW_MS) authFailures.delete(k);
+    if (bucket.size > 5000) {
+      for (const [k, v] of bucket.entries()) {
+        if (now - v.firstAt > AUTH_WINDOW_MS) bucket.delete(k);
       }
-      if (authFailures.size > 5000) authFailures.clear();
+      if (bucket.size > 5000) bucket.clear();
     }
-    const entry = authFailures.get(ip);
+    const entry = bucket.get(ip);
     if (!entry || now - entry.firstAt > AUTH_WINDOW_MS) {
-      authFailures.set(ip, { count: 1, firstAt: now });
+      bucket.set(ip, { count: 1, firstAt: now });
     } else {
       entry.count += 1;
     }
   }
-  function clearAuthFailure(ip) {
-    authFailures.delete(ip);
+  function clearAuthFailure(bucket, ip) {
+    bucket.delete(ip);
   }
 
   const roomPlayers = (quizId) => `quiz:${quizId}:players`;
@@ -222,15 +223,15 @@ export async function createAppServer({
   function requireHostPin(req, res, next) {
     res.setHeader('Cache-Control', 'no-store');
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (isAuthRateLimited(ip)) {
+    if (isAuthRateLimited(hostAuthFailures, ip)) {
       return res.status(429).json({ ok: false, error: 'Zu viele Fehlversuche. Bitte kurz warten.' });
     }
     const pin = String(req.get('x-host-pin') || '');
     if (!verifyPin(pin, hostPin)) {
-      recordAuthFailure(ip);
+      recordAuthFailure(hostAuthFailures, ip);
       return res.status(401).json({ ok: false, error: 'Ungültige Moderations-PIN.' });
     }
-    clearAuthFailure(ip);
+    clearAuthFailure(hostAuthFailures, ip);
     return next();
   }
 
@@ -270,16 +271,16 @@ export async function createAppServer({
   app.get('/api/room/:code', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (isAuthRateLimited(ip)) {
+    if (isAuthRateLimited(roomAuthFailures, ip)) {
       return res.status(429).json({ ok: false, error: 'Zu viele Fehlversuche. Bitte kurz warten.' });
     }
     const cleanCode = String(req.params.code || '').replace(/\s+/g, '');
     const quiz = store.resolveQuizByCode(cleanCode);
     if (!quiz || !quiz.isLive) {
-      recordAuthFailure(ip);
+      recordAuthFailure(roomAuthFailures, ip);
       return res.status(404).json({ ok: false, error: 'Kein aktives Quiz mit diesem Code gefunden.' });
     }
-    clearAuthFailure(ip);
+    clearAuthFailure(roomAuthFailures, ip);
     return res.json({
       ok: true,
       title: quiz.title,
@@ -292,15 +293,15 @@ export async function createAppServer({
   app.post('/api/host/auth', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
-    if (isAuthRateLimited(ip)) {
+    if (isAuthRateLimited(hostAuthFailures, ip)) {
       return res.status(429).json({ ok: false, error: 'Zu viele Fehlversuche. Bitte kurz warten.' });
     }
     const pin = String(req.body?.pin || '');
     if (!verifyPin(pin, hostPin)) {
-      recordAuthFailure(ip);
+      recordAuthFailure(hostAuthFailures, ip);
       return res.status(401).json({ ok: false, error: 'PIN stimmt nicht.' });
     }
-    clearAuthFailure(ip);
+    clearAuthFailure(hostAuthFailures, ip);
     return res.json({ ok: true });
   });
 
@@ -355,7 +356,7 @@ export async function createAppServer({
     const clientIp = String(socket.handshake.headers['x-real-ip'] || forwardedFor || socket.handshake.address || 'unknown');
 
     function authorizeBeamerSocket(sock, reqSlug, reqCode) {
-      if (isAuthRateLimited(clientIp)) {
+      if (isAuthRateLimited(roomAuthFailures, clientIp)) {
         sock.emit('beamer:locked', { error: 'Zu viele ungültige Versuche. Bitte kurz warten.' });
         return { ok: false, error: 'Zu viele ungültige Versuche. Bitte kurz warten.' };
       }
@@ -367,12 +368,12 @@ export async function createAppServer({
       }
       const quiz = store.resolveQuizByCode(cleanCode);
       if (!quiz || (cleanSlug && quiz.slug !== cleanSlug)) {
-        recordAuthFailure(clientIp);
+        recordAuthFailure(roomAuthFailures, clientIp);
         const msg = 'Ungültiger oder abgelaufener Raum-Code.';
         sock.emit('beamer:locked', { error: msg });
         return { ok: false, error: msg };
       }
-      clearAuthFailure(clientIp);
+      clearAuthFailure(roomAuthFailures, clientIp);
       if (sock.data.quizId && sock.data.quizId !== quiz.id) {
         sock.leave(roomBeamer(sock.data.quizId));
       }
@@ -383,13 +384,13 @@ export async function createAppServer({
     }
 
     if (role === 'host') {
-      if (isAuthRateLimited(clientIp) || !verifyPin(String(pin), hostPin)) {
-        recordAuthFailure(clientIp);
+      if (isAuthRateLimited(hostAuthFailures, clientIp) || !verifyPin(String(pin), hostPin)) {
+        recordAuthFailure(hostAuthFailures, clientIp);
         socket.emit('auth:error', { message: 'Ungültige Moderations-PIN.' });
         socket.disconnect(true);
         return;
       }
-      clearAuthFailure(clientIp);
+      clearAuthFailure(hostAuthFailures, clientIp);
       const targetQuiz = quizId ? (store.getQuiz(quizId) || store.getPrimaryQuiz()) : store.getPrimaryQuiz();
       socket.data.role = 'host';
       socket.data.quizId = targetQuiz.id;
@@ -480,6 +481,10 @@ export async function createAppServer({
     });
 
     socket.on('player:answer', (payload, ack) => {
+      if (socket.data.role !== 'player' || !socket.data.quizId || !socket.data.playerId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Bitte zuerst dem Quiz beitreten.' });
+        return;
+      }
       try {
         const qId = socket.data.quizId;
         const answer = store.submitAnswer(qId, socket.data.playerId, payload);
@@ -492,6 +497,10 @@ export async function createAppServer({
     });
 
     socket.on('player:reaction', (payload, ack) => {
+      if (socket.data.role !== 'player' || !socket.data.quizId || !socket.data.playerId) {
+        if (typeof ack === 'function') ack({ ok: false });
+        return;
+      }
       const qId = socket.data.quizId;
       const quiz = store.getQuiz(qId);
       const player = socket.data.playerId ? quiz?.players[socket.data.playerId] : null;
@@ -515,6 +524,10 @@ export async function createAppServer({
     });
 
     socket.on('qa:submit', (payload, ack) => {
+      if (socket.data.role !== 'player' || !socket.data.quizId || !socket.data.playerId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Bitte zuerst dem Quiz beitreten.' });
+        return;
+      }
       try {
         const now = Date.now();
         socket.data.qaSubmitTimes = (socket.data.qaSubmitTimes || []).filter((t) => now - t < 30_000);
@@ -534,6 +547,10 @@ export async function createAppServer({
     });
 
     socket.on('qa:upvote', (payload, ack) => {
+      if (socket.data.role !== 'player' || !socket.data.quizId || !socket.data.playerId) {
+        if (typeof ack === 'function') ack({ ok: false, error: 'Bitte zuerst dem Quiz beitreten.' });
+        return;
+      }
       try {
         const qId = socket.data.quizId;
         const item = store.toggleQaUpvote(qId, socket.data.playerId, payload?.qaId);

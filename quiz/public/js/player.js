@@ -1,5 +1,6 @@
 import {
   el,
+  icon,
   formatRemaining,
   formatJoinCode,
   spawnFloatingReaction,
@@ -20,6 +21,7 @@ const LS_ID = `livequiz_player_id_${storageScope}`;
 const LS_NAME = `livequiz_player_name_${storageScope}`;
 
 const mainEl = document.getElementById('player-main');
+const brandSepEl = document.getElementById('player-brand-sep');
 const quizTitleEl = document.getElementById('player-quiz-title');
 const scorebarEl = document.getElementById('player-scorebar');
 const dockEl = document.getElementById('player-dock');
@@ -28,6 +30,7 @@ const qaBadgeEl = document.getElementById('qa-badge-count');
 const qaDrawer = document.getElementById('qa-drawer');
 const qaModalForm = document.getElementById('qa-modal-form');
 const qaModalInput = document.getElementById('qa-modal-input');
+const qaModalCounter = document.getElementById('qa-modal-counter');
 const qaModalAnon = document.getElementById('qa-modal-anon');
 const qaModalList = document.getElementById('qa-modal-list');
 
@@ -37,6 +40,13 @@ initFormValidation(qaDrawer);
 document.getElementById('open-qa-btn').addEventListener('click', () => qaDrawer.showModal());
 document.getElementById('close-qa-btn').addEventListener('click', () => qaDrawer.close());
 qaDrawer.addEventListener('close', () => { qaDrawer.returnValue = ''; });
+
+function syncModalCounter() {
+  if (qaModalCounter) {
+    qaModalCounter.textContent = `${qaModalInput.value.length} / 280`;
+  }
+}
+qaModalInput.addEventListener('input', syncModalCounter);
 
 let state = null;
 let serverOffsetMs = 0;
@@ -71,9 +81,6 @@ function resetLocalSession() {
   localStorage.removeItem(LS_NAME);
   localStorage.removeItem(LS_ID);
   localStorage.removeItem(`livequiz_player_branch_${storageScope}`);
-  localStorage.removeItem(`shasus_player_name_${storageScope}`);
-  localStorage.removeItem(`shasus_player_id_${storageScope}`);
-  localStorage.removeItem(`shasus_player_branch_${storageScope}`);
   socket.auth.playerId = getStoredPlayerId();
   lastRenderKey = '';
   lastHadAnswer = false;
@@ -82,7 +89,7 @@ function resetLocalSession() {
 socket.on('disconnect', () => {
   wasDisconnected = true;
   if (state?.myPlayer) {
-    showToast('Verbindung unterbrochen – verbinde automatisch neu …', 'info');
+    showToast('Verbindung unterbrochen, verbinde automatisch neu', 'info');
   }
 });
 
@@ -90,7 +97,7 @@ socket.on('connect', () => {
   if (wasDisconnected) {
     wasDisconnected = false;
     if (state?.myPlayer) {
-      showToast('Wieder verbunden – dein Spielstand ist gespeichert.', 'success');
+      showToast('Wieder verbunden, dein Spielstand ist gespeichert', 'success');
     }
   }
 });
@@ -126,7 +133,7 @@ socket.on('player:resetSession', ({ reason } = {}) => {
     renderHeaderAndDock();
     renderMain();
   }
-  showToast(reason || 'Deine Sitzung wurde zurückgesetzt.', 'info');
+  showToast(reason || 'Deine Sitzung wurde zurückgesetzt', 'info');
 });
 
 socket.on('player:sessionEnded', ({ reason } = {}) => {
@@ -137,7 +144,7 @@ socket.on('player:sessionEnded', ({ reason } = {}) => {
     renderHeaderAndDock();
     renderMain();
   }
-  showToast(reason || 'Die Sitzung wurde beendet.', 'info');
+  showToast(reason || 'Die Sitzung wurde beendet', 'info');
 });
 
 qaModalForm.addEventListener('submit', (e) => {
@@ -146,12 +153,13 @@ qaModalForm.addEventListener('submit', (e) => {
   const text = qaModalInput.value.trim();
   socket.emit('qa:submit', { text, anonymous: qaModalAnon.checked }, (res) => {
     if (!res?.ok) {
-      showToast(res?.error || 'Konnte Beitrag nicht senden.', 'error');
+      showToast(res?.error || 'Beitrag konnte nicht gesendet werden', 'error');
       return;
     }
     qaModalForm.reset();
     qaModalAnon.checked = true;
-    showToast('Dein Beitrag ist live auf der Ideenwand!', 'success');
+    syncModalCounter();
+    showToast('Beitrag veröffentlicht', 'success');
   });
 });
 
@@ -163,9 +171,26 @@ function isQaInteractive(s) {
   return Boolean(s.allowAnytimeQa);
 }
 
+function errorMessage(id, text) {
+  return el('div', { id, class: 'error-msg' },
+    icon('alert-triangle', 16),
+    el('span', {}, text)
+  );
+}
+
+function statusBanner(variant, iconName, text, extraClass = '') {
+  const cls = `status-banner ${variant ? `status-banner--${variant}` : ''} ${extraClass}`.trim();
+  return el('div', { class: cls, role: 'status' },
+    icon(iconName, 16),
+    el('span', {}, text)
+  );
+}
+
 function renderHeaderAndDock() {
   if (!state) return;
-  quizTitleEl.textContent = state.myPlayer ? (state.quizTitle || '') : '';
+  const title = state.myPlayer ? (state.quizTitle || '') : '';
+  quizTitleEl.textContent = title;
+  if (brandSepEl) brandSepEl.hidden = !title;
   scorebarEl.replaceChildren();
 
   if (!state.myPlayer) {
@@ -175,11 +200,13 @@ function renderHeaderAndDock() {
   }
 
   scorebarEl.append(
-    el('span', { class: 'pill' }, state.myPlayer.name),
-    el('span', { class: 'pill pill--crimson tabular' }, `${state.myPlayer.score} Pkt.`),
-    state.myPlayer.rank
-      ? el('span', { class: 'pill pill--petrol tabular' }, `Platz ${state.myPlayer.rank}`)
-      : null
+    el('div', { class: 'meta-row meta-row--divided' },
+      el('span', { class: 'meta-item player-scorebar__name' }, state.myPlayer.name),
+      el('span', { class: 'meta-item player-scorebar__score tabular' }, `${state.myPlayer.score} Pkt`),
+      state.myPlayer.rank
+        ? el('span', { class: 'meta-item player-scorebar__rank tabular' }, `Platz ${state.myPlayer.rank}`)
+        : null
+    )
   );
 
   const qaCount = state.qaItems?.length || 0;
@@ -232,7 +259,7 @@ function renderJoinForm() {
   codeInput.addEventListener('input', () => {
     const digits = codeInput.value.replace(/\D+/g, '').slice(0, 6);
     codeInput.value = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits;
-    codeInput.setCustomValidity(digits.length === 6 ? '' : 'Bitte gib genau 6 Ziffern ein.');
+    codeInput.setCustomValidity(digits.length === 6 ? '' : 'Genau 6 Ziffern eingeben');
   });
 
   const nameInput = el('input', {
@@ -249,41 +276,33 @@ function renderJoinForm() {
     'data-error': 'join-name-error'
   });
 
-  const form = el('form', { novalidate: true },
+  const form = el('form', { novalidate: true, class: 'stack-md' },
     el('div', { class: 'field' },
-      el('label', { for: 'join-code' }, '6-stelliger Raum-Code'),
-      el('span', { id: 'join-code-hint', class: 'hint' }, 'Den Code siehst du auf dem Beamer oder von der Moderation.'),
+      el('label', { for: 'join-code' }, 'Raum-Code'),
+      el('span', { id: 'join-code-hint', class: 'hint' }, '6 Ziffern vom Beamer oder der Moderation'),
       codeInput,
-      el('div', { id: 'join-code-error', class: 'error-msg' },
-        el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
-        ' Bitte gib den 6-stelligen Raum-Code ein.'
-      )
+      errorMessage('join-code-error', 'Genau 6 Ziffern eingeben')
     ),
     el('div', { class: 'field' },
-      el('label', { for: 'join-name' }, 'Dein Name oder Spitzname'),
-      el('span', { id: 'join-name-hint', class: 'hint' }, '2–28 Zeichen, erscheint in der Quiz-Rangliste.'),
+      el('label', { for: 'join-name' }, 'Dein Name'),
+      el('span', { id: 'join-name-hint', class: 'hint' }, '2 bis 28 Zeichen, sichtbar in der Rangliste'),
       nameInput,
-      el('div', { id: 'join-name-error', class: 'error-msg' },
-        el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
-        ' Bitte gib mindestens 2 Zeichen ein.'
-      )
+      errorMessage('join-name-error', 'Mindestens 2 Zeichen eingeben')
     ),
     state.joinLocked
-      ? el('p', { class: 'pill pill--ochre', style: { marginBottom: '0.85rem' } },
-          '⏸ Der Beitritt wurde von der Moderation kurzzeitig pausiert.'
-        )
+      ? statusBanner('warn', 'pause', 'Beitritt aktuell von der Moderation pausiert')
       : null,
     el('button', {
       type: 'submit',
       class: 'btn btn--primary btn--full',
       disabled: Boolean(state.joinLocked)
-    }, 'Mit Raum-Code beitreten')
+    }, 'Beitreten')
   );
 
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const rawCode = codeInput.value.replace(/\D+/g, '').slice(0, 6);
-    codeInput.setCustomValidity(rawCode.length === 6 ? '' : 'Bitte gib genau 6 Ziffern ein.');
+    codeInput.setCustomValidity(rawCode.length === 6 ? '' : 'Genau 6 Ziffern eingeben');
     if (!form.reportValidity()) return;
     const name = nameInput.value.trim();
     const pid = getStoredPlayerId();
@@ -296,21 +315,18 @@ function renderJoinForm() {
     }, (res) => {
       if (!res?.ok) {
         localStorage.removeItem(LS_NAME);
-        showToast(res?.error || 'Anmeldung fehlgeschlagen.', 'error');
+        showToast(res?.error || 'Anmeldung fehlgeschlagen', 'error');
         return;
       }
-      showToast(`Willkommen, ${res.player.name}!`, 'success');
+      showToast(`Beigetreten als ${res.player.name}`, 'success');
     });
   });
 
   mainEl.replaceChildren(
-    el('section', { class: 'card stage-enter' },
-      el('span', { class: 'pill pill--petrol' }, 'Live-Quiz & Feedback'),
-      el('h1', { class: 'slide-title', style: { marginTop: '0.65rem' } }, 'Mit Raum-Code beitreten'),
-      el('p', { class: 'slide-subtitle', style: { marginBottom: '1.15rem' } },
-        'Gib den 6-stelligen Code vom Beamer ein und spiele direkt am Handy mit.'
-      ),
-      form
+    el('section', { class: 'card player-stage player-stage--signal stage-enter' },
+      el('h1', { class: 'slide-title slide-title--flush' }, 'Mit Raum-Code beitreten'),
+      el('p', { class: 'slide-subtitle' }, 'Gib den 6-stelligen Code vom Beamer ein'),
+      el('div', { class: 'slide-body' }, form)
     )
   );
   initFormValidation(form);
@@ -318,15 +334,14 @@ function renderJoinForm() {
 
 function renderStandbyView() {
   mainEl.replaceChildren(
-    el('section', { class: 'card lobby-card stage-enter' },
-      el('span', { class: 'pill pill--petrol' }, 'Standby'),
-      el('h1', { class: 'slide-title', style: { marginTop: '0.85rem' } }, 'Aktuell läuft kein Live-Quiz'),
-      el('p', { class: 'slide-subtitle' },
-        'Sobald die Moderation eine Sitzung startet, erscheint hier automatisch die Anmeldung mit dem 6-stelligen Raum-Code.'
+    el('section', { class: 'card player-stage player-stage--signal stage-enter' },
+      el('div', { class: 'standby-signal' },
+        el('span', { class: 'live-dot is-online', 'aria-hidden': 'true' }),
+        el('span', {}, 'Verbunden, aktualisiert automatisch')
       ),
-      el('p', { class: 'hint', style: { marginTop: '1rem', display: 'inline-flex', alignItems: 'center', gap: '0.45rem' } },
-        el('span', { class: 'live-dot is-online' }),
-        'Verbunden – diese Seite aktualisiert sich automatisch.'
+      el('h1', { class: 'slide-title' }, 'Aktuell läuft kein Live-Quiz'),
+      el('p', { class: 'slide-subtitle' },
+        'Sobald die Moderation eine Sitzung startet, erscheint hier die Anmeldung mit dem 6-stelligen Raum-Code'
       )
     )
   );
@@ -337,7 +352,7 @@ function renderQaListInto(container) {
   const items = state.qaItems || [];
   if (!items.length) {
     container.replaceChildren(
-      el('p', { class: 'hint' }, 'Noch keine Beiträge – mach gerne den Anfang!')
+      el('p', { class: 'hint' }, 'Noch keine Beiträge vorhanden')
     );
     return;
   }
@@ -350,26 +365,31 @@ function renderQaListInto(container) {
         class: `qa-upvote ${item.hasUpvoted ? 'is-voted' : ''}`,
         disabled: !qaInteractive,
         'aria-pressed': String(item.hasUpvoted),
+        'aria-label': `Beitrag unterstützen, aktuell ${item.upvoteCount} Stimmen`,
         onClick: () => {
           socket.emit('qa:upvote', { qaId: item.id }, (res) => {
-            if (!res?.ok) showToast(res?.error || 'Upvote fehlgeschlagen.', 'error');
+            if (!res?.ok) showToast(res?.error || 'Stimme konnte nicht gezählt werden', 'error');
           });
         }
       },
-        el('span', { 'aria-hidden': 'true' }, '▲'),
+        icon('chevron-up', 16),
         el('span', { class: 'tabular' }, String(item.upvoteCount))
       );
 
       return el('article', {
         class: `qa-card ${item.pinned ? 'is-pinned' : ''} ${item.answered ? 'is-answered' : ''}`
       },
-        el('div', { style: { flex: '1', minWidth: 0 } },
-          el('div', { style: { display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.35rem' } },
-            item.pinned ? el('span', { class: 'pill pill--ochre' }, '📌 Angepinnt') : null,
-            item.answered ? el('span', { class: 'pill pill--petrol' }, '✅ Beantwortet') : null,
-            el('span', { class: 'hint', style: { margin: 0 } }, item.author)
+        el('div', { class: 'qa-card__body' },
+          el('div', { class: 'qa-card__meta' },
+            item.pinned
+              ? el('span', { class: 'badge badge--warn' }, icon('pin', 16), 'Angepinnt')
+              : null,
+            item.answered
+              ? el('span', { class: 'badge badge--teal' }, icon('check-circle', 16), 'Beantwortet')
+              : null,
+            el('span', { class: 'hint' }, item.author)
           ),
-          el('p', { style: { margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } }, item.text)
+          el('p', { class: 'qa-card__text' }, item.text)
         ),
         voteBtn
       );
@@ -399,6 +419,8 @@ function buildSlideInteraction(slide) {
           return el('button', {
             type: 'button',
             class: `answer-tile ${picked ? 'is-selected' : ''}`,
+            style: { '--tile-color': color },
+            'aria-pressed': String(picked),
             disabled: !isOpen,
             onClick: () => {
               if (picked) localMultiChoices = localMultiChoices.filter((i) => i !== idx);
@@ -407,15 +429,20 @@ function buildSlideInteraction(slide) {
             }
           },
             showPollPct
-              ? el('span', { class: 'answer-tile__bar', style: { width: `${pct}%`, background: color } })
+              ? el('span', {
+                  class: 'answer-tile__bar',
+                  style: { transform: `scaleX(${(pct / 100).toFixed(3)})`, background: color }
+                })
               : null,
             el('span', {
               class: 'answer-tile__key',
               style: { background: color }
-            }, picked ? '✓' : String.fromCharCode(65 + idx)),
-            el('span', { style: { flex: 1 } }, opt),
+            }, picked ? icon('check', 16) : String.fromCharCode(65 + idx)),
+            el('span', { class: 'answer-tile__text' }, opt),
             showPollPct
-              ? el('span', { class: 'hint tabular', style: { margin: 0 } }, `${pct}%`)
+              ? el('span', { class: 'answer-tile__meta' },
+                  el('span', { class: 'answer-tile__pct tabular' }, `${pct}%`)
+                )
               : null
           );
         })
@@ -423,8 +450,8 @@ function buildSlideInteraction(slide) {
     };
     renderOpts();
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.85rem' } },
-      el('p', { class: 'hint', style: { margin: 0 } }, 'Mehrfachauswahl möglich:'),
+    return el('div', { class: 'stack-lg' },
+      el('p', { class: 'hint' }, 'Mehrfachauswahl möglich'),
       grid,
       isOpen
         ? el('button', {
@@ -432,11 +459,11 @@ function buildSlideInteraction(slide) {
             class: 'btn btn--primary btn--full',
             onClick: () => {
               socket.emit('player:answer', { choiceIndices: localMultiChoices }, (res) => {
-                if (!res?.ok) showToast(res?.error || 'Auswahl fehlgeschlagen.', 'error');
-                else showToast('Stimmen gespeichert!', 'success');
+                if (!res?.ok) showToast(res?.error || 'Auswahl konnte nicht gespeichert werden', 'error');
+                else showToast('Auswahl gespeichert', 'success');
               });
             }
-          }, myAnswer ? 'Auswahl aktualisieren' : 'Stimmen absenden')
+          }, myAnswer ? 'Auswahl aktualisieren' : 'Auswahl senden')
         : null
     );
   }
@@ -453,6 +480,7 @@ function buildSlideInteraction(slide) {
         const isSelected = selectedIdx === idx;
         const isCorrect = isRevealed && slide.type === 'quiz' && aggregate?.correctIndex === idx;
         const isWrong = isRevealed && slide.type === 'quiz' && isSelected && aggregate?.correctIndex !== idx;
+        const isDimmed = isRevealed && slide.type === 'quiz' && !isCorrect && !isWrong;
         const count = aggregate?.counts?.[idx] ?? 0;
         const total = Math.max(1, aggregate?.responseCount || 0);
         const pct = Math.round((count / total) * 100);
@@ -462,28 +490,38 @@ function buildSlideInteraction(slide) {
         if (isCorrect) cls += ' is-correct';
         else if (isWrong) cls += ' is-wrong';
         else if (isSelected) cls += ' is-selected';
+        else if (isDimmed) cls += ' is-dimmed';
 
         return el('button', {
           type: 'button',
           class: cls,
+          style: { '--tile-color': color },
+          'aria-pressed': String(isSelected),
           disabled: !canPick,
           onClick: () => {
             socket.emit('player:answer', { choiceIndex: idx }, (res) => {
-              if (!res?.ok) showToast(res?.error || 'Antwort nicht akzeptiert.', 'error');
-              else showToast(slide.type === 'quiz' ? 'Antwort eingeloggt!' : 'Stimme gezählt!', 'success');
+              if (!res?.ok) showToast(res?.error || 'Antwort nicht akzeptiert', 'error');
+              else showToast(slide.type === 'quiz' ? 'Antwort eingeloggt' : 'Stimme gezählt', 'success');
             });
           }
         },
           showBarPct
-            ? el('span', { class: 'answer-tile__bar', style: { width: `${pct}%`, background: color } })
+            ? el('span', {
+                class: 'answer-tile__bar',
+                style: { transform: `scaleX(${(pct / 100).toFixed(3)})`, background: color }
+              })
             : null,
           el('span', {
             class: 'answer-tile__key',
             style: { background: color }
           }, String.fromCharCode(65 + idx)),
-          el('span', { style: { flex: 1 } }, opt),
-          showBarPct
-            ? el('span', { class: 'hint tabular', style: { margin: 0 } }, `${pct}%`)
+          el('span', { class: 'answer-tile__text' }, opt),
+          (showBarPct || isCorrect || isWrong)
+            ? el('span', { class: 'answer-tile__meta' },
+                showBarPct ? el('span', { class: 'answer-tile__pct tabular' }, `${pct}%`) : null,
+                isCorrect ? el('span', { class: 'answer-tile__state-icon' }, icon('check-circle', 16)) : null,
+                isWrong ? el('span', { class: 'answer-tile__state-icon' }, icon('x', 16)) : null
+              )
             : null
         );
       })
@@ -491,20 +529,22 @@ function buildSlideInteraction(slide) {
 
     const extras = [];
     if (lockedByAnswer && isOpen) {
-      extras.push(el('p', { class: 'pill pill--petrol' }, '✓ Deine Antwort ist eingeloggt – gleich wird aufgelöst!'));
+      extras.push(statusBanner('teal', 'check-circle', 'Antwort eingeloggt, gleich folgt die Auflösung'));
     }
     if (isRevealed && slide.type === 'quiz') {
       const won = selectedIdx !== null && selectedIdx === aggregate?.correctIndex;
-      extras.push(
-        el('p', { class: `pill ${won ? 'pill--petrol' : 'pill--crimson'}` },
-          won ? '🎉 Richtig beantwortet!' : (selectedIdx === null ? 'Zeit abgelaufen' : 'Knapp daneben – nächste Frage!')
-        )
-      );
+      if (won) {
+        extras.push(statusBanner('success', 'check-circle', 'Richtig beantwortet'));
+      } else if (selectedIdx === null) {
+        extras.push(statusBanner('warn', 'clock', 'Zeit abgelaufen'));
+      } else {
+        extras.push(statusBanner('danger', 'x', 'Nicht richtig beantwortet'));
+      }
       if (aggregate?.explanation) {
         extras.push(el('div', { class: 'explain-box' }, aggregate.explanation));
       }
     }
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.85rem' } }, grid, ...extras);
+    return el('div', { class: 'stack-lg' }, grid, ...extras);
   }
 
   if (slide.type === 'estimate') {
@@ -516,6 +556,7 @@ function buildSlideInteraction(slide) {
     const range = el('input', {
       type: 'range',
       class: 'estimate-range',
+      'aria-label': slide.title,
       min: slide.min,
       max: slide.max,
       step: slide.step,
@@ -533,34 +574,36 @@ function buildSlideInteraction(slide) {
       disabled: !isOpen,
       onClick: () => {
         socket.emit('player:answer', { value: localEstimateValue }, (res) => {
-          if (!res?.ok) showToast(res?.error || 'Konnte Schätzung nicht speichern.', 'error');
-          else showToast('Schätzung gespeichert!', 'success');
+          if (!res?.ok) showToast(res?.error || 'Schätzung konnte nicht gespeichert werden', 'error');
+          else showToast('Schätzung gespeichert', 'success');
         });
       }
-    }, myAnswer ? 'Schätzung aktualisieren' : 'Schätzung absenden');
+    }, myAnswer ? 'Schätzung aktualisieren' : 'Schätzung senden');
 
     return el('div', { class: 'estimate-box' },
-      valDisplay,
-      range,
-      el('div', { style: { display: 'flex', justifyContent: 'space-between' }, class: 'hint tabular' },
-        el('span', {}, slide.min.toLocaleString('de-AT')),
-        el('span', {}, slide.max.toLocaleString('de-AT'))
+      el('div', { class: 'estimate-readout' }, valDisplay),
+      el('div', { class: 'stack-sm' },
+        range,
+        el('div', { class: 'estimate-bounds tabular' },
+          el('span', {}, slide.min.toLocaleString('de-AT')),
+          el('span', {}, slide.max.toLocaleString('de-AT'))
+        )
       ),
       isOpen ? submitBtn : null,
       isRevealed && aggregate?.correctValue !== null
-        ? el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.65rem' } },
+        ? el('div', { class: 'stack-md' },
             el('div', { class: 'estimate-compare' },
               el('div', { class: 'estimate-compare__cell' },
-                el('div', { class: 'hint', style: { margin: 0 } }, 'Dein Tipp'),
+                el('div', { class: 'estimate-compare__label' }, 'Dein Tipp'),
                 el('div', { class: 'estimate-compare__val tabular' },
                   typeof myAnswer?.value === 'number'
                     ? `${myAnswer.value.toLocaleString('de-AT')} ${slide.unit || ''}`.trim()
                     : '–'
                 )
               ),
-              el('div', { class: 'estimate-compare__cell', style: { borderColor: 'var(--success)', background: 'var(--success-soft)' } },
-                el('div', { class: 'hint', style: { margin: 0 } }, 'Zielwert'),
-                el('div', { class: 'estimate-compare__val tabular', style: { color: 'var(--success)' } },
+              el('div', { class: 'estimate-compare__cell estimate-compare__cell--target' },
+                el('div', { class: 'estimate-compare__label' }, 'Zielwert'),
+                el('div', { class: 'estimate-compare__val tabular' },
                   `${aggregate.correctValue.toLocaleString('de-AT')} ${slide.unit || ''}`.trim()
                 )
               )
@@ -583,51 +626,51 @@ function buildSlideInteraction(slide) {
       required: true,
       minlength: 2,
       maxlength: 32,
-      placeholder: slide.placeholder || 'Dein Stichwort …',
+      placeholder: slide.placeholder || 'Stichwort eingeben',
       disabled: !isOpen || remaining === 0,
       'aria-describedby': 'wc-hint',
       'data-error': 'wc-error'
     });
     const form = el('form', { novalidate: true },
       el('div', { class: 'field' },
-        el('label', { for: 'wc-input' }, 'Begriff einsenden'),
+        el('div', { class: 'field-head' },
+          el('label', { for: 'wc-input' }, 'Begriff eingeben'),
+          el('span', { class: 'char-counter tabular' }, `${myWords.length} / ${slide.maxEntriesPerPlayer}`)
+        ),
         el('span', { id: 'wc-hint', class: 'hint' },
           remaining > 0
-            ? `Noch ${remaining} von ${slide.maxEntriesPerPlayer} Begriffen möglich.`
-            : 'Du hast alle deine Begriffe für diese Folie eingereicht.'
+            ? `Noch ${remaining} von ${slide.maxEntriesPerPlayer} Begriffen möglich`
+            : 'Alle Begriffe für diese Folie eingereicht'
         ),
         input,
-        el('div', { id: 'wc-error', class: 'error-msg' },
-          el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
-          ' Bitte gib mindestens 2 Zeichen ein.'
-        )
+        errorMessage('wc-error', 'Mindestens 2 Zeichen eingeben')
       ),
       el('button', {
         type: 'submit',
         class: 'btn btn--primary btn--full',
         disabled: !isOpen || remaining === 0
-      }, 'Wort absenden')
+      }, 'Begriff senden')
     );
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       if (!form.reportValidity()) return;
       socket.emit('player:answer', { word: input.value.trim() }, (res) => {
-        if (!res?.ok) showToast(res?.error || 'Konnte Begriff nicht senden.', 'error');
+        if (!res?.ok) showToast(res?.error || 'Begriff konnte nicht gesendet werden', 'error');
         else {
           form.reset();
-          showToast('Begriff hinzugefügt!', 'success');
+          showToast('Begriff hinzugefügt', 'success');
         }
       });
     });
 
     initFormValidation(form);
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.85rem' } },
+    return el('div', { class: 'stack-lg' },
       form,
       myWords.length
-        ? el('div', {},
-            el('span', { class: 'hint', style: { marginBottom: '0.4rem' } }, 'Deine eingesendeten Begriffe:'),
+        ? el('div', { class: 'stack-sm' },
+            el('span', { class: 'hint' }, 'Deine Begriffe'),
             el('div', { class: 'chip-list' }, ...myWords.map((w) => el('span', { class: 'chip' }, w)))
           )
         : null
@@ -639,10 +682,10 @@ function buildSlideInteraction(slide) {
       localRankingOrder = [...myAnswer.order];
     }
 
-    const countPill = el('span', { class: 'pill pill--petrol tabular' }, `${localRankingOrder.length} / ${slide.maxSelect} gewählt`);
+    const countBadge = el('span', { class: 'badge badge--teal tabular' }, `${localRankingOrder.length} / ${slide.maxSelect} gewählt`);
     const listWrap = el('div', { class: 'answer-grid' });
     const renderItems = () => {
-      countPill.textContent = `${localRankingOrder.length} / ${slide.maxSelect} gewählt`;
+      countBadge.textContent = `${localRankingOrder.length} / ${slide.maxSelect} gewählt`;
       listWrap.replaceChildren(
         ...slide.items.map((label, idx) => {
           const pos = localRankingOrder.indexOf(idx);
@@ -650,6 +693,7 @@ function buildSlideInteraction(slide) {
           return el('button', {
             type: 'button',
             class: `rank-item ${picked ? 'is-picked' : ''}`,
+            'aria-pressed': String(picked),
             disabled: !isOpen,
             onClick: () => {
               if (picked) {
@@ -657,24 +701,24 @@ function buildSlideInteraction(slide) {
               } else if (localRankingOrder.length < slide.maxSelect) {
                 localRankingOrder.push(idx);
               } else {
-                showToast(`Maximal ${slide.maxSelect} Prioritäten auswählbar.`, 'info');
+                showToast(`Maximal ${slide.maxSelect} Prioritäten wählbar`, 'info');
                 return;
               }
               renderItems();
             }
           },
-            el('span', { style: { fontWeight: 600 } }, label),
-            el('span', { class: 'rank-badge tabular' }, picked ? String(pos + 1) : '+')
+            el('span', { class: 'answer-tile__text' }, label),
+            el('span', { class: 'rank-badge tabular' }, picked ? String(pos + 1) : icon('plus', 16))
           );
         })
       );
     };
     renderItems();
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.85rem' } },
-      el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' } },
-        el('p', { class: 'hint', style: { margin: 0 } }, `Tippe der Reihe nach auf bis zu ${slide.maxSelect} Punkte:`),
-        countPill
+    return el('div', { class: 'stack-lg' },
+      el('div', { class: 'row-between' },
+        el('p', { class: 'hint' }, `Tippe der Reihe nach auf bis zu ${slide.maxSelect} Punkte`),
+        countBadge
       ),
       listWrap,
       isOpen
@@ -683,15 +727,15 @@ function buildSlideInteraction(slide) {
             class: 'btn btn--primary btn--full',
             onClick: () => {
               if (!localRankingOrder.length) {
-                showToast('Bitte wähle mindestens einen Punkt aus.', 'error');
+                showToast('Mindestens einen Punkt auswählen', 'error');
                 return;
               }
               socket.emit('player:answer', { order: localRankingOrder }, (res) => {
-                if (!res?.ok) showToast(res?.error || 'Konnte Ranking nicht senden.', 'error');
-                else showToast('Deine Prioritäten wurden gespeichert!', 'success');
+                if (!res?.ok) showToast(res?.error || 'Prioritäten konnten nicht gespeichert werden', 'error');
+                else showToast('Prioritäten gespeichert', 'success');
               });
             }
-          }, myAnswer ? 'Prioritäten aktualisieren' : 'Prioritäten absenden')
+          }, myAnswer ? 'Prioritäten aktualisieren' : 'Prioritäten senden')
         : null
     );
   }
@@ -736,7 +780,7 @@ function buildSlideInteraction(slide) {
     };
     renderRows();
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.85rem' } },
+    return el('div', { class: 'stack-lg' },
       rowsWrap,
       isOpen
         ? el('button', {
@@ -744,11 +788,11 @@ function buildSlideInteraction(slide) {
             class: 'btn btn--primary btn--full',
             onClick: () => {
               socket.emit('player:answer', { ratings: localScaleRatings }, (res) => {
-                if (!res?.ok) showToast(res?.error || 'Bewertung fehlgeschlagen.', 'error');
-                else showToast('Bewertung gespeichert!', 'success');
+                if (!res?.ok) showToast(res?.error || 'Bewertung konnte nicht gespeichert werden', 'error');
+                else showToast('Bewertung gespeichert', 'success');
               });
             }
-          }, myAnswer ? 'Bewertung aktualisieren' : 'Bewertung absenden')
+          }, myAnswer ? 'Bewertung aktualisieren' : 'Bewertung senden')
         : null
     );
   }
@@ -761,51 +805,50 @@ function buildSlideInteraction(slide) {
       required: true,
       minlength: 2,
       maxlength: maxLen,
-      placeholder: slide.placeholder || 'Deine Antwort …',
+      placeholder: slide.placeholder || 'Antwort eingeben',
       disabled: !isOpen,
       'aria-describedby': 'open-card-hint',
       'data-error': 'open-card-error'
     }, myAnswer?.text || '');
-    const counterEl = el('div', { class: 'char-counter tabular' }, `${(myAnswer?.text || '').length} / ${maxLen}`);
+    const counterEl = el('span', { class: 'char-counter tabular' }, `${(myAnswer?.text || '').length} / ${maxLen}`);
     input.addEventListener('input', () => {
       counterEl.textContent = `${input.value.length} / ${maxLen}`;
     });
 
     const form = el('form', { novalidate: true },
       el('div', { class: 'field' },
-        el('label', { for: 'open-card-input' }, 'Deine Rückmeldung'),
-        el('span', { id: 'open-card-hint', class: 'hint' }, `2–${maxLen} Zeichen, erscheint live auf dem Beamer.`),
+        el('div', { class: 'field-head' },
+          el('label', { for: 'open-card-input' }, 'Deine Rückmeldung'),
+          counterEl
+        ),
+        el('span', { id: 'open-card-hint', class: 'hint' }, `2 bis ${maxLen} Zeichen, sichtbar auf dem Beamer`),
         input,
-        counterEl,
-        el('div', { id: 'open-card-error', class: 'error-msg' },
-          el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
-          ' Bitte gib mindestens 2 Zeichen ein.'
-        )
+        errorMessage('open-card-error', 'Mindestens 2 Zeichen eingeben')
       ),
       el('button', {
         type: 'submit',
         class: 'btn btn--primary btn--full',
         disabled: !isOpen
-      }, myAnswer ? 'Karte aktualisieren' : 'Karte absenden')
+      }, myAnswer ? 'Karte aktualisieren' : 'Karte senden')
     );
 
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       if (!form.reportValidity()) return;
       socket.emit('player:answer', { text: input.value.trim() }, (res) => {
-        if (!res?.ok) showToast(res?.error || 'Konnte Karte nicht senden.', 'error');
-        else showToast('Deine Karte ist live!', 'success');
+        if (!res?.ok) showToast(res?.error || 'Karte konnte nicht gesendet werden', 'error');
+        else showToast('Karte gesendet', 'success');
       });
     });
 
     initFormValidation(form);
 
-    return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '0.85rem' } },
+    return el('div', { class: 'stack-lg' },
       form,
       myAnswer?.text
         ? el('div', { class: 'open-card' },
-            el('span', { class: 'hint' }, 'Deine eingereichte Karte:'),
-            el('p', { style: { margin: '0.25rem 0 0', fontWeight: 600 } }, myAnswer.text)
+            el('span', { class: 'hint' }, 'Deine eingereichte Karte'),
+            el('p', { class: 'open-card__text' }, myAnswer.text)
           )
         : null
     );
@@ -819,41 +862,41 @@ function buildSlideInteraction(slide) {
     minlength: 3,
     maxlength: 280,
     disabled: !isOpen,
-    placeholder: slide.placeholder || 'Deine Frage oder Idee …',
+    placeholder: slide.placeholder || 'Frage oder Vorschlag eingeben',
     'aria-describedby': 'qa-inline-hint',
     'data-error': 'qa-inline-error'
   });
-  const inlineCounter = el('div', { class: 'char-counter tabular' }, '0 / 280');
+  const inlineCounter = el('span', { class: 'char-counter tabular' }, '0 / 280');
   inlineInput.addEventListener('input', () => {
     inlineCounter.textContent = `${inlineInput.value.length} / 280`;
   });
   const inlineAnon = el('input', { type: 'checkbox', checked: true, disabled: !isOpen });
   const inlineForm = el('form', { novalidate: true },
     el('div', { class: 'field' },
-      el('label', { for: 'qa-inline-input' }, 'Frage oder Vorschlag einreichen'),
-      el('span', { id: 'qa-inline-hint', class: 'hint' }, 'Mindestens 3 Zeichen. Andere können deinen Beitrag hochvoten.'),
+      el('div', { class: 'field-head' },
+        el('label', { for: 'qa-inline-input' }, 'Frage oder Vorschlag'),
+        inlineCounter
+      ),
+      el('span', { id: 'qa-inline-hint', class: 'hint' }, '3 bis 280 Zeichen, andere können abstimmen'),
       inlineInput,
-      inlineCounter,
-      el('div', { id: 'qa-inline-error', class: 'error-msg' },
-        el('span', { role: 'img', 'aria-label': 'Fehler' }, '⚠'),
-        ' Bitte gib mindestens 3 Zeichen ein.'
-      )
+      errorMessage('qa-inline-error', 'Mindestens 3 Zeichen eingeben')
     ),
-    el('label', { style: { display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.85rem', fontSize: '0.92rem' } },
+    el('label', { class: 'check-row' },
       inlineAnon,
-      'Anonym absenden'
+      el('span', {}, 'Anonym absenden')
     ),
-    el('button', { type: 'submit', class: 'btn btn--primary btn--full', disabled: !isOpen }, 'Auf Ideenwand posten')
+    el('button', { type: 'submit', class: 'btn btn--primary btn--full', disabled: !isOpen }, 'Beitrag senden')
   );
   inlineForm.addEventListener('submit', (e) => {
     e.preventDefault();
     if (!inlineForm.reportValidity()) return;
     socket.emit('qa:submit', { text: inlineInput.value.trim(), anonymous: inlineAnon.checked }, (res) => {
-      if (!res?.ok) showToast(res?.error || 'Fehler beim Senden.', 'error');
+      if (!res?.ok) showToast(res?.error || 'Beitrag konnte nicht gesendet werden', 'error');
       else {
         inlineForm.reset();
         inlineAnon.checked = true;
-        showToast('Beitrag gepostet!', 'success');
+        inlineCounter.textContent = '0 / 280';
+        showToast('Beitrag veröffentlicht', 'success');
       }
     });
   });
@@ -862,7 +905,7 @@ function buildSlideInteraction(slide) {
   const qaListEl = el('div', { id: 'inline-qa-list', class: 'qa-list' });
   renderQaListInto(qaListEl);
 
-  return el('div', { style: { display: 'flex', flexDirection: 'column', gap: '1rem' } },
+  return el('div', { class: 'stack-lg' },
     inlineForm,
     qaListEl
   );
@@ -870,20 +913,32 @@ function buildSlideInteraction(slide) {
 
 function updateTimerUi() {
   const timerBadge = document.getElementById('player-timer-badge');
+  const timerText = document.getElementById('player-timer-text');
   const timerFill = document.getElementById('player-timer-fill');
   if (!state?.slideEndsAt || state.slidePhase !== 'open') return;
   const now = Date.now() + serverOffsetMs;
   const rem = formatRemaining(state.slideEndsAt, now);
-  if (timerBadge) timerBadge.textContent = `${rem} s`;
+  const urgent = rem !== null && rem <= 5;
+  if (timerText) timerText.textContent = `${rem} s`;
+  else if (timerBadge) timerBadge.textContent = `${rem} s`;
+  if (timerBadge) timerBadge.classList.toggle('is-urgent', urgent);
   if (timerFill && totalSlideDurationMs > 0) {
-    const pct = Math.max(0, Math.min(100, ((state.slideEndsAt - now) / totalSlideDurationMs) * 100));
-    timerFill.style.width = `${pct.toFixed(1)}%`;
+    const ratio = Math.max(0, Math.min(1, (state.slideEndsAt - now) / totalSlideDurationMs));
+    timerFill.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    timerFill.classList.toggle('is-urgent', urgent);
   }
 }
 
 function renderMain() {
   if (!state) {
-    mainEl.replaceChildren(el('section', { class: 'card' }, el('p', {}, 'Verbinde mit dem Quiz …')));
+    mainEl.replaceChildren(
+      el('section', { class: 'card player-stage' },
+        el('div', { class: 'standby-signal' },
+          el('span', { class: 'live-dot', 'aria-hidden': 'true' }),
+          el('span', {}, 'Verbinde mit dem Quiz')
+        )
+      )
+    );
     return;
   }
 
@@ -909,9 +964,14 @@ function renderMain() {
   const pollCountsKey = (state.slide?.type === 'poll' && (!state.hideResults || state.slidePhase === 'revealed'))
     ? JSON.stringify(state.aggregate?.counts || null)
     : '';
-  const renderKey = `${state.quizId}|${state.quizLocked}|${state.hideResults}|${state.mode}|${slideId}|${state.slidePhase}|${myAnsKey}|${pollCountsKey}|${state.mode === 'leaderboard' || state.mode === 'podium' ? JSON.stringify(state.topLeaderboard) : ''}`;
+  const lobbyKey = state.mode === 'lobby' ? `${state.joinCode || ''}` : '';
+  const renderKey = `${state.quizId}|${state.quizLocked}|${state.hideResults}|${state.mode}|${lobbyKey}|${slideId}|${state.slidePhase}|${myAnsKey}|${pollCountsKey}|${state.mode === 'leaderboard' || state.mode === 'podium' ? JSON.stringify(state.topLeaderboard) : ''}`;
 
   updateTimerUi();
+  const lobbyCountEl = document.getElementById('lobby-player-count');
+  if (lobbyCountEl && state.mode === 'lobby') {
+    lobbyCountEl.textContent = `${state.playerCount} Teilnehmende`;
+  }
 
   if (renderKey === lastRenderKey) return;
   const slideChanged = !lastRenderKey.includes(`${state.quizId}|`) || !lastRenderKey.includes(`|${slideId}|`);
@@ -927,19 +987,30 @@ function renderMain() {
 
   if (state.mode === 'lobby') {
     mainEl.replaceChildren(
-      el('section', { class: 'card lobby-card stage-enter' },
-        el('div', { style: { display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'center' } },
-          el('span', { class: 'pill pill--petrol' }, 'Warteraum'),
-          state.joinCode ? el('span', { class: 'pill tabular' }, `Raum-Code: ${formatJoinCode(state.joinCode)}`) : null
+      el('section', { class: 'card player-stage player-stage--signal stage-enter' },
+        el('div', { class: 'slide-meta' },
+          el('span', { class: `badge ${state.quizLocked ? 'badge--warn' : 'badge--teal'}` },
+            state.quizLocked ? icon('pause', 16) : icon('radio', 16),
+            state.quizLocked ? 'Pausiert' : 'Warteraum'
+          ),
+          state.joinCode
+            ? el('span', { class: 'code-badge' }, formatJoinCode(state.joinCode))
+            : null
         ),
-        el('h1', { class: 'slide-title', style: { marginTop: '0.85rem' } }, `Hallo ${state.myPlayer.name}!`),
+        el('h1', { class: 'slide-title' }, state.quizLocked ? 'Quiz aktuell pausiert' : 'Bereit für den Start'),
         el('p', { class: 'slide-subtitle' },
           state.quizLocked
-            ? '🔒 Das Quiz ist aktuell von der Moderation pausiert.'
-            : 'Du bist dabei. Gleich startet die Moderation auf dem Beamer.'
+            ? 'Die Moderation hat die Sitzung vorübergehend pausiert'
+            : 'Du bist angemeldet, gleich startet die Moderation auf dem Beamer'
         ),
-        el('p', { class: 'hint tabular', style: { marginTop: '1rem' } },
-          `Aktuell im Raum: ${state.playerCount} Teilnehmende`
+        el('div', { class: 'lobby-footer' },
+          el('div', { class: 'meta-row meta-row--divided' },
+            el('span', { class: 'meta-item' }, state.myPlayer.name),
+            el('span', { class: 'meta-item tabular' },
+              icon('users', 16),
+              el('span', { id: 'lobby-player-count' }, `${state.playerCount} Teilnehmende`)
+            )
+          )
         )
       )
     );
@@ -947,20 +1018,35 @@ function renderMain() {
   }
 
   if (state.mode === 'leaderboard' || state.mode === 'podium') {
-    const title = state.mode === 'podium' ? 'Siegerehrung – Endstand' : 'Aktuelle Top 5';
+    const isPodium = state.mode === 'podium';
     mainEl.replaceChildren(
-      el('section', { class: 'card stage-enter' },
-        el('span', { class: 'pill pill--crimson' }, title),
-        el('h1', { class: 'slide-title', style: { marginTop: '0.65rem' } },
-          `Dein Stand: ${state.myPlayer.score} Punkte (Platz ${state.myPlayer.rank || '–'})`
-        ),
-        el('div', { class: 'answer-grid', style: { marginTop: '1rem' } },
-          ...(state.topLeaderboard || []).map((row) =>
-            el('div', { class: 'qa-card' },
-              el('strong', {}, `${row.rank}. ${row.name}`),
-              el('span', { class: 'pill pill--crimson tabular' }, `${row.score} Pkt.`)
-            )
+      el('section', { class: 'card player-stage player-stage--signal stage-enter' },
+        el('div', { class: 'slide-meta' },
+          el('span', { class: 'badge badge--accent' },
+            icon(isPodium ? 'trophy' : 'award', 16),
+            isPodium ? 'Endstand' : 'Zwischenstand'
           )
+        ),
+        el('h1', { class: 'slide-title' }, isPodium ? 'Siegerehrung' : 'Top 5'),
+        el('div', { class: 'standing-grid' },
+          el('div', { class: 'standing-cell' },
+            el('span', { class: 'standing-cell__label' }, 'Deine Punkte'),
+            el('span', { class: 'standing-cell__val standing-cell__val--accent tabular' }, String(state.myPlayer.score))
+          ),
+          el('div', { class: 'standing-cell' },
+            el('span', { class: 'standing-cell__label' }, 'Dein Platz'),
+            el('span', { class: 'standing-cell__val tabular' }, state.myPlayer.rank ? `#${state.myPlayer.rank}` : '–')
+          )
+        ),
+        el('div', { class: 'leaderboard-list' },
+          ...(state.topLeaderboard || []).map((row) => {
+            const isMe = row.id === state.myPlayer.id || (row.name === state.myPlayer.name && row.rank === state.myPlayer.rank);
+            return el('div', { class: `leaderboard-row ${isMe ? 'is-me' : ''}` },
+              el('span', { class: `leaderboard-row__rank tabular ${row.rank === 1 ? 'leaderboard-row__rank--first' : ''}` }, String(row.rank)),
+              el('span', { class: 'leaderboard-row__name' }, row.name),
+              el('span', { class: 'leaderboard-row__score tabular' }, `${row.score} Pkt`)
+            );
+          })
         )
       )
     );
@@ -974,33 +1060,40 @@ function renderMain() {
   const phaseLabel = state.slidePhase === 'open'
     ? 'Offen'
     : (state.slidePhase === 'locked' ? 'Gesperrt' : 'Aufgelöst');
+  const phaseClass = state.slidePhase === 'open'
+    ? 'badge--teal'
+    : (state.slidePhase === 'locked' ? 'badge--warn' : '');
 
   mainEl.replaceChildren(
-    el('section', { class: 'card stage-enter' },
+    el('section', { class: 'card player-stage stage-enter' },
       el('div', { class: 'slide-meta' },
-        el('span', { class: 'pill pill--petrol' },
-          `${SLIDE_TYPE_LABELS[slide.type] || slide.type} · ${state.currentSlideIndex + 1}/${state.totalSlides}`
+        el('div', { class: 'meta-row meta-row--divided' },
+          el('span', { class: 'meta-item' }, SLIDE_TYPE_LABELS[slide.type] || slide.type),
+          el('span', { class: 'meta-item tabular' }, `${state.currentSlideIndex + 1} / ${state.totalSlides}`)
         ),
-        el('div', { style: { display: 'flex', gap: '0.4rem', alignItems: 'center' } },
+        el('div', { class: 'slide-meta__right' },
           rem !== null && state.slidePhase === 'open'
-            ? el('span', { id: 'player-timer-badge', class: 'pill pill--crimson tabular' }, `${rem} s`)
+            ? el('span', { id: 'player-timer-badge', class: 'timer-readout tabular' },
+                icon('clock', 16),
+                el('span', { id: 'player-timer-text' }, `${rem} s`)
+              )
             : null,
-          el('span', { class: 'pill' }, phaseLabel)
+          el('span', { class: `badge ${phaseClass}`.trim() }, phaseLabel)
         )
       ),
       rem !== null && state.slidePhase === 'open'
-        ? el('div', { class: 'timer-track' }, el('div', { id: 'player-timer-fill', class: 'timer-fill', style: { width: '100%' } }))
+        ? el('div', { class: 'timer-track' }, el('div', { id: 'player-timer-fill', class: 'timer-fill' }))
         : null,
-      el('h1', { class: 'slide-title', style: { marginTop: '0.65rem' } }, slide.title),
+      el('h1', { class: 'slide-title' }, slide.title),
       slide.subtitle ? el('p', { class: 'slide-subtitle' }, slide.subtitle) : null,
       state.quizLocked
-        ? el('p', { class: 'pill pill--ochre', style: { marginTop: '0.75rem' } }, '🔒 Quiz ist aktuell von der Moderation pausiert.')
+        ? statusBanner('warn', 'lock', 'Quiz von der Moderation pausiert', 'slide-status')
         : (state.slidePhase === 'locked'
-            ? el('p', { class: 'pill pill--ochre', style: { marginTop: '0.75rem' } }, '⏳ Abstimmung gesperrt – gleich folgt die Auflösung!')
+            ? statusBanner('warn', 'clock', 'Abstimmung gesperrt, gleich folgt die Auflösung', 'slide-status')
             : (state.slidePhase === 'revealed' && slide.type !== 'quiz' && slide.type !== 'estimate'
-                ? el('p', { class: 'pill pill--petrol', style: { marginTop: '0.75rem' } }, '✅ Folie aufgelöst – Ergebnisse sind jetzt auf dem Beamer sichtbar.')
+                ? statusBanner('teal', 'check-circle', 'Folie aufgelöst, Ergebnisse auf dem Beamer', 'slide-status')
                 : null)),
-      el('div', { style: { marginTop: '1.1rem' } }, buildSlideInteraction(slide))
+      el('div', { class: 'slide-body' }, buildSlideInteraction(slide))
     )
   );
   updateTimerUi();

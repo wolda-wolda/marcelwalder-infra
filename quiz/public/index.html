@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#4338CA">
-  <title>Live Quiz &amp; Q&amp;A</title>
+  <meta name="theme-color" content="#3730A3">
+  <title>Live Quiz</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/tokens.css">
   <link rel="stylesheet" href="/css/base.css">
@@ -13,9 +13,16 @@
 <body>
   <div class="player-shell">
     <header class="player-header">
-      <div class="brand-badge">
-        <span class="brand-dot">Live Quiz</span>
-        <span id="player-quiz-title"></span>
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false">
+          <rect width="64" height="64" rx="14" fill="#3730A3"/>
+          <circle cx="30" cy="30" r="14" fill="none" stroke="#FFFFFF" stroke-width="6"/>
+          <path d="M40 40l10 10" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+          <circle cx="48" cy="16" r="5" fill="#2DD4BF"/>
+        </svg>
+        <span class="brand-wordmark">Live Quiz</span>
+        <span id="player-brand-sep" class="brand-sep" hidden></span>
+        <span id="player-quiz-title" class="brand-context"></span>
       </div>
       <div id="player-scorebar" class="player-scorebar"></div>
     </header>
@@ -26,47 +33,64 @@
   <div id="player-dock" class="player-dock" hidden>
     <div class="player-dock__inner">
       <div id="reaction-bar" class="reaction-bar" aria-label="Live-Reaktionen"></div>
-      <button type="button" id="open-qa-btn" class="btn btn--petrol btn--sm">
-        Q&amp;A / Idee (<span id="qa-badge-count" class="tabular">0</span>)
+      <button type="button" id="open-qa-btn" class="btn btn--teal btn--sm qa-dock-btn">
+        <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span>Q&amp;A</span>
+        <span id="qa-badge-count" class="qa-dock-count tabular">0</span>
       </button>
     </div>
   </div>
 
   <dialog id="qa-drawer" closedby="any" aria-labelledby="qa-drawer-title">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;">
-      <h1 id="qa-drawer-title">Q&amp;A &amp; Ideenwand</h1>
-      <button type="button" id="close-qa-btn" class="btn btn--sm" aria-label="Dialog schließen">✕</button>
+    <div class="dialog-header">
+      <h1 id="qa-drawer-title">Q&amp;A &amp; Ideen</h1>
+      <button type="button" id="close-qa-btn" class="btn btn--ghost btn--icon qa-close-btn" aria-label="Dialog schließen">
+        <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M18 6 6 18"/>
+          <path d="m6 6 12 12"/>
+        </svg>
+      </button>
     </div>
-    <p>Stelle eine Frage an die Moderation oder teile einen Vorschlag zur Session.</p>
+    <p>Frage an die Moderation stellen oder einen Vorschlag teilen</p>
 
     <form id="qa-modal-form" novalidate>
       <div class="field">
-        <label for="qa-modal-input">Dein Beitrag</label>
-        <span id="qa-modal-hint" class="hint">Mindestens 3 und maximal 280 Zeichen.</span>
+        <div class="field-head">
+          <label for="qa-modal-input">Dein Beitrag</label>
+          <span id="qa-modal-counter" class="char-counter tabular">0 / 280</span>
+        </div>
+        <span id="qa-modal-hint" class="hint">3 bis 280 Zeichen</span>
         <textarea
           id="qa-modal-input"
           class="input"
           required
           minlength="3"
           maxlength="280"
-          placeholder="Frage oder Vorschlag …"
+          placeholder="Frage oder Vorschlag eingeben"
           aria-describedby="qa-modal-hint"
           data-error="qa-modal-error"
         ></textarea>
         <div id="qa-modal-error" class="error-msg">
-          <span role="img" aria-label="Fehler">⚠</span> Bitte gib mindestens 3 Zeichen ein.
+          <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+            <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+            <path d="M12 9v4"/>
+            <path d="M12 17h.01"/>
+          </svg>
+          <span>Mindestens 3 Zeichen eingeben</span>
         </div>
       </div>
 
-      <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.85rem;font-size:0.92rem;">
+      <label class="check-row">
         <input type="checkbox" id="qa-modal-anon" checked>
-        Anonym absenden
+        <span>Anonym absenden</span>
       </label>
 
-      <button type="submit" class="btn btn--primary btn--full">Beitrag absenden</button>
+      <button type="submit" class="btn btn--primary btn--full">Beitrag senden</button>
     </form>
 
-    <div id="qa-modal-list" class="qa-list" style="max-height:40vh;overflow-y:auto;"></div>
+    <div id="qa-modal-list" class="qa-list qa-list--scroll"></div>
   </dialog>
 
   <script src="/socket.io/socket.io.js"></script>

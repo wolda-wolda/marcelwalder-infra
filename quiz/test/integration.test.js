@@ -64,6 +64,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const hostInit = await hostInitRes.json();
   assert.equal(hostInit.slides.length, 8);
   assert.equal(hostInit.quizzes.length, 1);
+  assert.equal(hostInit.autoLeaderboard, true);
 
   const qrRes = await fetch(`${baseUrl}/api/qr`);
   assert.equal(qrRes.headers.get('x-powered-by'), null);
@@ -176,6 +177,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   // 6. Toggle options, Reaction across all views (beamer, host, sender, other player), Q&A, Lock Quiz, Lock Registrations, Kick player
   await emitAck(host, 'host:toggleOption', { option: 'showQrOverlay', value: true });
   await emitAck(host, 'host:toggleOption', { option: 'hideResults', value: true });
+  await emitAck(host, 'host:toggleOption', { option: 'autoLeaderboard', value: false });
 
   const reactionBeamerWait = waitForEvent(beamer, 'quiz:reaction', (r) => r.emoji === '🔥');
   const reactionHostWait = waitForEvent(host, 'quiz:reaction', (r) => r.emoji === '🔥');
@@ -299,6 +301,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const persistedState = await (await fetch(`${baseUrl}/api/host/state`, { headers: { 'x-host-pin': '2026' } })).json();
   assert.equal(persistedState.quizzes.length, 2);
   assert.equal(persistedState.playerCount, 1);
+  assert.equal(persistedState.autoLeaderboard, false);
 
   const mdText = await (await fetch(`${baseUrl}/api/host/export.md`, { headers: { 'x-host-pin': '2026' } })).text();
   assert.match(mdText, /Anna/);
