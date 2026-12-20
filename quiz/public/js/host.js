@@ -9,7 +9,8 @@ import {
   confirmDialog,
   promptDialog,
   attachClosedByFallback,
-  initFormValidation
+  initFormValidation,
+  bindLegalTrigger
 } from './ui.js';
 
 const SS_PIN = 'livequiz_host_pin';
@@ -20,6 +21,7 @@ const importInput = document.getElementById('import-json-input');
 
 attachClosedByFallback(importDialog);
 initFormValidation(importDialog);
+bindLegalTrigger();
 
 document.getElementById('import-cancel-btn').addEventListener('click', () => importDialog.close());
 importDialog.addEventListener('close', () => { importDialog.returnValue = ''; });

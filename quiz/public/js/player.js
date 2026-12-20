@@ -8,7 +8,8 @@ import {
   TILE_COLORS,
   showToast,
   attachClosedByFallback,
-  initFormValidation
+  initFormValidation,
+  bindLegalTrigger
 } from './ui.js';
 
 const REACTIONS = ['👏', '❤️', '🔥', '👍', '😂'];
@@ -36,6 +37,7 @@ const qaModalList = document.getElementById('qa-modal-list');
 
 attachClosedByFallback(qaDrawer);
 initFormValidation(qaDrawer);
+bindLegalTrigger();
 
 document.getElementById('open-qa-btn').addEventListener('click', () => qaDrawer.showModal());
 document.getElementById('close-qa-btn').addEventListener('click', () => qaDrawer.close());

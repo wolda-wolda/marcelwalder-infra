@@ -707,3 +707,230 @@ export function initFormValidation(root = document) {
     });
   }, true);
 }
+
+// Bilingual (DE/EN) Legal Notice & Privacy Policy Modal (strict CSP, zero cookies)
+const LEGAL_CONTENT = {
+  de: {
+    title: 'Impressum & Datenschutz',
+    closeLabel: 'Dialog schließen',
+    closeBtn: 'Schließen',
+    langSwitchLabel: 'Sprache wechseln',
+    sections: [
+      {
+        heading: 'Betreiber & Offenlegung (§ 25 MedienG / Art. 13 DSGVO)',
+        parts: [
+          'Marcel Walder, Graz, Österreich. Kontakt: ',
+          { href: 'mailto:info@marcelwalder.eu', text: 'info@marcelwalder.eu' },
+          '. Private, nicht-kommerzielle Web-App für interaktive Live-Quizze, Umfragen und Q&A-Runden bei Veranstaltungen.'
+        ]
+      },
+      {
+        heading: 'Keine Cookies & kein Tracking',
+        parts: [
+          'Alle HTML-, CSS-, JavaScript-Dateien, Symbole und QR-Codes werden vollständig selbst auf diesem Server gehostet. Es werden keine Cookies, keine Analyse- oder Werbe-Tracker und keine externen CDNs geladen. Ein Cookie-Banner ist daher nicht erforderlich (§ 165 Abs. 3 TKG 2021 / Art. 5 Abs. 3 ePrivacy-Richtlinie).'
+        ]
+      },
+      {
+        heading: 'Technisch notwendiger Browser-Speicher',
+        parts: [
+          'Ausschließlich für die Funktion der App werden lokal im Browser gespeichert: ',
+          { code: 'localStorage' },
+          ' (',
+          { code: 'livequiz_player_id_*' },
+          ' und ',
+          { code: 'livequiz_player_name_*' },
+          ') zur Wiederherstellung deiner Teilnahme und Punktzahl bei Verbindungsabbruch oder Neuladen sowie ',
+          { code: 'sessionStorage' },
+          ' (',
+          { code: 'livequiz_host_pin' },
+          ') für die aktive Moderationssitzung im Host-Tab.'
+        ]
+      },
+      {
+        heading: 'Quiz-Teilnahmedaten',
+        parts: [
+          'Der frei gewählte Anzeigename (Pseudonyme sind ausdrücklich willkommen), abgegebene Antworten, Punktestände sowie Q&A-Beiträge (optional anonym) werden zur Durchführung der Live-Sitzung und für den Export durch die Moderation in einer lokalen SQLite-Datenbank auf diesem EU-Server gespeichert (Art. 6 Abs. 1 lit. b und f DSGVO). Die Daten werden gelöscht, sobald die Moderation die Sitzung oder das Quiz zurücksetzt bzw. löscht, oder auf Anfrage.'
+        ]
+      },
+      {
+        heading: 'Server-Zugriffsprotokolle',
+        parts: [
+          'Zur technischen Betriebssicherheit und Missbrauchsabwehr protokolliert der Webserver (Nginx) vorübergehend Standard-HTTP-Metadaten (IP-Adresse, Zeitstempel, aufgerufene Ressource, HTTP-Statuscode, Referrer und User-Agent) auf Grundlage berechtigter Interessen (Art. 6 Abs. 1 lit. f DSGVO). Zugriffsprotokolle rotieren täglich und werden nach 14 Tagen gelöscht.'
+        ]
+      },
+      {
+        heading: 'Anfragen & Betroffenenrechte',
+        parts: [
+          'E-Mails an ',
+          { href: 'mailto:info@marcelwalder.eu', text: 'info@marcelwalder.eu' },
+          ' werden ausschließlich zur Bearbeitung deiner Anfrage verarbeitet (Art. 6 Abs. 1 lit. b und f DSGVO). Nach der DSGVO (Art. 15–22, 77) stehen dir Rechte auf Auskunft, Berichtigung, Löschung, Einschränkung, Datenübertragbarkeit, Widerspruch sowie Beschwerde bei einer Aufsichtsbehörde zu (in Österreich: ',
+          { href: 'https://www.dsb.gv.at/', text: 'Österreichische Datenschutzbehörde', external: true },
+          '; im EU/EWR-Raum: jede nationale Datenschutzbehörde gemäß ',
+          { href: 'https://www.edpb.europa.eu/about-edpb/our-members_en', text: 'European Data Protection Board (EDPB)', external: true },
+          ').'
+        ]
+      }
+    ]
+  },
+  en: {
+    title: 'Legal Notice & Privacy Policy',
+    closeLabel: 'Close dialog',
+    closeBtn: 'Close',
+    langSwitchLabel: 'Switch language',
+    sections: [
+      {
+        heading: 'Site Operator & Disclosure (§ 25 MedienG / Art. 13 GDPR)',
+        parts: [
+          'Marcel Walder, Graz, Austria. Contact: ',
+          { href: 'mailto:info@marcelwalder.eu', text: 'info@marcelwalder.eu' },
+          '. Private, non-commercial web app for interactive live quizzes, polls, and Q&A sessions at events.'
+        ]
+      },
+      {
+        heading: 'No Cookies or Third-Party Tracking',
+        parts: [
+          'All HTML, stylesheets, scripts, icons, and QR codes are self-hosted on this server. No cookies, analytics, advertising trackers, or third-party CDN requests are used. Therefore, no cookie consent banner is required (§ 165(3) TKG 2021 / Art. 5(3) ePrivacy Directive).'
+        ]
+      },
+      {
+        heading: 'Strictly Necessary Browser Storage',
+        parts: [
+          'Only strictly necessary browser storage is used for the app to function: ',
+          { code: 'localStorage' },
+          ' (',
+          { code: 'livequiz_player_id_*' },
+          ' and ',
+          { code: 'livequiz_player_name_*' },
+          ') to preserve participant sessions and scores across reloads or reconnects, and ',
+          { code: 'sessionStorage' },
+          ' (',
+          { code: 'livequiz_host_pin' },
+          ') for the host PIN during the active tab session.'
+        ]
+      },
+      {
+        heading: 'Quiz Participation Data',
+        parts: [
+          'Chosen display names (pseudonyms are welcome), submitted answers, scores, and Q&A entries (optionally anonymous) are stored in a local SQLite database on this EU server to run the live session and provide host exports (Art. 6(1)(b)/(f) GDPR). Data is deleted when the host resets or deletes the session or quiz, or upon request.'
+        ]
+      },
+      {
+        heading: 'Server Access Logs',
+        parts: [
+          'To ensure technical reliability and security, the web server (Nginx) temporarily records standard HTTP request metadata (IP address, timestamp, requested resource, HTTP status code, referrer, and user-agent) on the basis of legitimate interest (Art. 6(1)(f) GDPR). Access logs rotate daily and are deleted after 14 days.'
+        ]
+      },
+      {
+        heading: 'Inquiries & Data Subject Rights',
+        parts: [
+          'Messages sent to ',
+          { href: 'mailto:info@marcelwalder.eu', text: 'info@marcelwalder.eu' },
+          ' are processed solely to handle your inquiry (Art. 6(1)(b)/(f) GDPR). Under GDPR (Art. 15–22, 77) you have rights of access, rectification, erasure, restriction, data portability, objection, and complaint to a supervisory authority (in Austria: ',
+          { href: 'https://www.dsb.gv.at/', text: 'Österreichische Datenschutzbehörde', external: true },
+          '; across the EU/EEA, any national data protection authority listed by the ',
+          { href: 'https://www.edpb.europa.eu/about-edpb/our-members_en', text: 'European Data Protection Board (EDPB)', external: true },
+          ').'
+        ]
+      }
+    ]
+  }
+};
+
+function renderLegalPart(part) {
+  if (typeof part === 'string') return part;
+  if (part.code) return el('code', {}, part.code);
+  if (part.href) {
+    const attrs = { href: part.href };
+    if (part.external) {
+      attrs.target = '_blank';
+      attrs.rel = 'noopener noreferrer';
+    }
+    return el('a', attrs, part.text);
+  }
+  return '';
+}
+
+export function openLegalDialog(defaultLang = 'de') {
+  const existing = document.getElementById('legal-dialog');
+  if (existing) {
+    if (!existing.open) existing.showModal();
+    return;
+  }
+
+  let currentLang = defaultLang === 'en' ? 'en' : 'de';
+  const titleId = 'legal-dialog-title';
+  const titleEl = el('h1', { id: titleId });
+  const closeIconBtn = el('button', {
+    type: 'button',
+    class: 'btn btn--ghost btn--icon',
+    onClick: () => dialog.close()
+  }, icon('x', 16));
+  const closeFooterBtn = el('button', {
+    type: 'button',
+    class: 'btn',
+    onClick: () => dialog.close()
+  });
+
+  const btnDe = el('button', {
+    type: 'button',
+    class: 'segmented__btn',
+    onClick: () => setLang('de')
+  }, 'Deutsch');
+  const btnEn = el('button', {
+    type: 'button',
+    class: 'segmented__btn',
+    onClick: () => setLang('en')
+  }, 'English');
+  const langToggle = el('div', { class: 'segmented', role: 'group' }, btnDe, btnEn);
+  const copyEl = el('div', { class: 'legal-copy' });
+
+  const dialog = el('dialog', {
+    id: 'legal-dialog',
+    class: 'legal-dialog',
+    closedby: 'any',
+    'aria-labelledby': titleId
+  },
+    el('div', { class: 'dialog-header' }, titleEl, closeIconBtn),
+    el('div', { class: 'legal-dialog__toolbar' }, langToggle),
+    copyEl,
+    el('div', { class: 'dialog-actions' }, closeFooterBtn)
+  );
+
+  function setLang(lang) {
+    currentLang = lang === 'en' ? 'en' : 'de';
+    const data = LEGAL_CONTENT[currentLang];
+    titleEl.textContent = data.title;
+    closeIconBtn.setAttribute('aria-label', data.closeLabel);
+    closeFooterBtn.textContent = data.closeBtn;
+    langToggle.setAttribute('aria-label', data.langSwitchLabel);
+    btnDe.classList.toggle('is-active', currentLang === 'de');
+    btnDe.setAttribute('aria-pressed', String(currentLang === 'de'));
+    btnEn.classList.toggle('is-active', currentLang === 'en');
+    btnEn.setAttribute('aria-pressed', String(currentLang === 'en'));
+    copyEl.setAttribute('lang', currentLang);
+    copyEl.replaceChildren(
+      ...data.sections.map((sec) =>
+        el('section', { class: 'legal-section' },
+          el('h2', {}, sec.heading),
+          el('p', {}, ...sec.parts.map(renderLegalPart))
+        )
+      )
+    );
+  }
+
+  attachClosedByFallback(dialog);
+  dialog.addEventListener('close', () => {
+    dialog.returnValue = '';
+    dialog.remove();
+  });
+
+  setLang(currentLang);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+export function bindLegalTrigger(buttonId = 'open-legal-btn') {
+  const btn = document.getElementById(buttonId);
+  if (!btn) return;
+  btn.addEventListener('click', () => openLegalDialog('de'));
+}

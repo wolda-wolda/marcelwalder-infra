@@ -3,6 +3,11 @@
 All notable changes to the Live Quiz web app (`quiz/`) are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-20
+
+### Added
+- Bilingual (DE/EN) **Impressum & Datenschutz / Legal & Privacy** footer trigger and native `<dialog>` modal on `/` and `/host`, disclosing operator details (§ 25 MedienG / Art. 13 GDPR), zero cookies/tracking, strictly necessary `localStorage`/`sessionStorage` keys, quiz data processing, 14-day Nginx log retention, and data subject rights.
+
 ## [1.1.0] - 2026-12-20
 
 ### Added

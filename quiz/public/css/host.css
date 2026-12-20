@@ -3,7 +3,13 @@
 .host-shell {
   max-width: 1320px;
   margin: 0 auto;
-  padding: var(--space-5) var(--space-6) calc(88px + env(safe-area-inset-bottom, 0px));
+  padding: var(--space-5) var(--space-6) var(--space-5);
+}
+
+.legal-footer--host {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-6) calc(88px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Top Studio Header */
@@ -808,7 +814,11 @@ select.input.editor-type-select {
 
 @media (max-width: 768px) {
   .host-shell {
-    padding: var(--space-4) var(--space-4) calc(84px + env(safe-area-inset-bottom, 0px));
+    padding: var(--space-4) var(--space-4) var(--space-5);
+  }
+
+  .legal-footer--host {
+    padding: var(--space-3) var(--space-4) calc(84px + env(safe-area-inset-bottom, 0px));
   }
 
   .host-tabs {

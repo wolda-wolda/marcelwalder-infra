@@ -103,6 +103,15 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.equal(metrics.appVersion, expectedVersion);
   assert.equal(metrics.nodeVersion, process.version);
 
+  // Legal & Privacy footer trigger present on player & host pages
+  for (const pagePath of ['/', '/host']) {
+    const pageRes = await fetch(`${baseUrl}${pagePath}`);
+    assert.equal(pageRes.status, 200);
+    const html = await pageRes.text();
+    assert.match(html, /id="open-legal-btn"/);
+    assert.match(html, /Impressum &amp; Datenschutz/);
+  }
+
   // 2. Connect host, bare beamer (locked), protected beamer (standby), and players
   const host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
   const bareBeamer = ioClient(baseUrl, { auth: { role: 'beamer' }, transports: ['websocket'] });
