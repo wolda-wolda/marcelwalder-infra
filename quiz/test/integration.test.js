@@ -527,3 +527,85 @@ test('Kick-refresh isolation & all slide-type controls matrix', async (t) => {
   const csvFormulaText = await csvFormulaRes.text();
   assert.match(csvFormulaText, /"'=1\+1 formula"/);
 });
+
+test('Slide editor multi-save ack, single host broadcast & SQLite persistence', async (t) => {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sh-asus-editor-'));
+  let srv = await createAppServer({
+    dataDir: tmpDir,
+    hostPin: '2026',
+    publicUrl: 'https://quiz.sh.example'
+  });
+  await new Promise((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+  let baseUrl = `http://127.0.0.1:${srv.httpServer.address().port}`;
+  let host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
+
+  t.after(async () => {
+    host?.disconnect();
+    srv?.store?.dispose();
+    await new Promise((resolve) => srv?.httpServer?.close(resolve));
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  });
+
+  const initState = await waitForEvent(host, 'state:host');
+  let hostStateEvents = 0;
+  host.on('state:host', () => { hostStateEvents += 1; });
+
+  // Save #1: delete options on slide 1 (must emit exactly ONE state:host event back to saving host)
+  const slides1 = structuredClone(initState.slides);
+  slides1[0].options = ['Ort A', 'Ort B'];
+  const ack1 = await emitAck(host, 'host:saveSlides', { slides: slides1 });
+  assert.equal(ack1.ok, true);
+  assert.equal(ack1.slides[0].options.length, 2);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(hostStateEvents, 1, 'host:saveSlides must deliver exactly ONE state:host event to saving host');
+
+  // Save #2: edit title AND add new options immediately after Save #1
+  hostStateEvents = 0;
+  const slides2 = structuredClone(ack1.slides);
+  slides2[0].title = 'Geänderte Frage nach erstem Speichern?';
+  slides2[0].options.push('Ort C', 'Ort D');
+  const ack2 = await emitAck(host, 'host:saveSlides', { slides: slides2 });
+  assert.equal(ack2.ok, true);
+  assert.equal(ack2.slides[0].title, 'Geänderte Frage nach erstem Speichern?');
+  assert.deepEqual(ack2.slides[0].options, ['Ort A', 'Ort B', 'Ort C', 'Ort D']);
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(hostStateEvents, 1, 'Second consecutive save must also emit exactly ONE state:host event');
+
+  // Save #3: add a new quiz slide, edit its options & correctIndex, and reorder
+  const slides3 = structuredClone(ack2.slides);
+  slides3.push({
+    id: 'slide-custom-quiz',
+    type: 'quiz',
+    title: 'Neue Zusatzfrage',
+    subtitle: 'E2E Test',
+    options: ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'],
+    correctIndex: 4,
+    durationSec: 30,
+    explanation: 'Epsilon stimmt'
+  });
+  const ack3 = await emitAck(host, 'host:saveSlides', { slides: slides3 });
+  assert.equal(ack3.ok, true);
+  assert.equal(ack3.slides.length, initState.slides.length + 1);
+  const savedCustom = ack3.slides[ack3.slides.length - 1];
+  assert.equal(savedCustom.correctIndex, 4);
+  assert.deepEqual(savedCustom.options, ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon']);
+
+  // Restart server on same dataDir and confirm all 3 saves persisted in SQLite WAL
+  host.disconnect();
+  srv.store.dispose();
+  await new Promise((resolve) => srv.httpServer.close(resolve));
+
+  srv = await createAppServer({
+    dataDir: tmpDir,
+    hostPin: '2026',
+    publicUrl: 'https://quiz.sh.example'
+  });
+  await new Promise((resolve) => srv.httpServer.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${srv.httpServer.address().port}`;
+  host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });
+  const reloaded = await waitForEvent(host, 'state:host');
+  assert.equal(reloaded.slides[0].title, 'Geänderte Frage nach erstem Speichern?');
+  assert.deepEqual(reloaded.slides[0].options, ['Ort A', 'Ort B', 'Ort C', 'Ort D']);
+  assert.equal(reloaded.slides.at(-1).id, 'slide-custom-quiz');
+  assert.equal(reloaded.slides.at(-1).correctIndex, 4);
+});

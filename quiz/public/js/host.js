@@ -31,7 +31,16 @@ let activeTab = 'live'; // 'live' | 'quizzes' | 'editor' | 'export'
 let draftSlides = [];
 let editorDirty = false;
 let forceEditorSync = false;
+let isSavingSlides = false;
+let editorNewSlideType = 'poll';
 let lastQuizId = null;
+
+function makeSlideId() {
+  const rand = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID().slice(0, 8)
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  return `slide-${rand}`;
+}
 
 function getBeamerUrl(slug, joinCode) {
   if (!slug || !joinCode) return '/beamer';
@@ -69,17 +78,22 @@ function connectHost(pin) {
     const switchedQuiz = Boolean(lastQuizId && lastQuizId !== nextState.quizId);
     lastQuizId = nextState.quizId;
     state = nextState;
-    const shouldSyncEditor = !editorDirty || switchedQuiz || forceEditorSync;
-    if (shouldSyncEditor) {
-      draftSlides = structuredClone(nextState.slides || []);
-      editorDirty = false;
-    }
+    if (socket?.auth) socket.auth.quizId = nextState.quizId;
+
+    // While the Editor tab is mounted for the same quiz, NEVER replace draftSlides
+    // without re-rendering (doing so would detach every mounted input closure from draftSlides).
     if (activeTab === 'editor' && !switchedQuiz && !forceEditorSync) {
       const playerPill = document.getElementById('host-player-pill');
       if (playerPill) {
         playerPill.textContent = `${nextState.playerCount} Teilnehmende (${nextState.connectedCount} aktiv)`;
       }
       return;
+    }
+
+    const shouldSyncEditor = !editorDirty || switchedQuiz || forceEditorSync;
+    if (shouldSyncEditor) {
+      draftSlides = structuredClone(nextState.slides || []);
+      editorDirty = false;
     }
     forceEditorSync = false;
     renderHostApp();
@@ -312,16 +326,75 @@ function renderStepButton(step, { small = false, mobile = false } = {}) {
   }, step.iconPos === 'right' ? [text, glyph] : [glyph, text]);
 }
 
+function validateDraftSlides(slides) {
+  if (!Array.isArray(slides) || !slides.length) {
+    return { ok: false, slideId: null, message: 'Mindestens eine Folie muss vorhanden sein' };
+  }
+  for (let i = 0; i < slides.length; i += 1) {
+    const s = slides[i];
+    const num = i + 1;
+    if (!String(s?.title || '').trim()) {
+      return { ok: false, slideId: s?.id || null, message: `Folie ${num}: Frage / Überschrift darf nicht leer sein` };
+    }
+    if (s.type === 'poll' || s.type === 'quiz') {
+      const maxOpts = s.type === 'quiz' ? 6 : 10;
+      const opts = (s.options || []).map((o) => String(o).trim()).filter(Boolean);
+      if (opts.length < 2) {
+        return { ok: false, slideId: s.id, message: `Folie ${num}: Mindestens 2 Antwortoptionen eingeben` };
+      }
+      if (opts.length > maxOpts) {
+        return { ok: false, slideId: s.id, message: `Folie ${num}: Maximal ${maxOpts} Antwortoptionen erlaubt (aktuell ${opts.length})` };
+      }
+    } else if (s.type === 'ranking') {
+      const items = (s.items || []).map((it) => String(it).trim()).filter(Boolean);
+      if (items.length < 2) {
+        return { ok: false, slideId: s.id, message: `Folie ${num}: Mindestens 2 Auswahlpunkte eingeben` };
+      }
+      if (items.length > 10) {
+        return { ok: false, slideId: s.id, message: `Folie ${num}: Maximal 10 Auswahlpunkte erlaubt (aktuell ${items.length})` };
+      }
+    } else if (s.type === 'scale') {
+      const stmts = (s.statements || []).map((st) => String(st).trim()).filter(Boolean);
+      if (stmts.length < 1) {
+        return { ok: false, slideId: s.id, message: `Folie ${num}: Mindestens 1 Aussage eingeben` };
+      }
+      if (stmts.length > 6) {
+        return { ok: false, slideId: s.id, message: `Folie ${num}: Maximal 6 Aussagen erlaubt (aktuell ${stmts.length})` };
+      }
+    } else if (s.type === 'estimate') {
+      if (!(Number(s.max) > Number(s.min))) {
+        return { ok: false, slideId: s.id, message: `Folie ${num}: Maximum muss größer als Minimum sein` };
+      }
+    }
+  }
+  return { ok: true };
+}
+
 function saveEditorSlides() {
-  forceEditorSync = true;
-  socket.emit('host:saveSlides', { quizId: state?.quizId, slides: draftSlides }, (res) => {
+  if (isSavingSlides) return;
+  const check = validateDraftSlides(draftSlides);
+  if (!check.ok) {
+    showToast(check.message, 'error');
+    if (check.slideId) {
+      const card = document.querySelector(`.editor-card[data-slide-id="${CSS.escape(check.slideId)}"]`);
+      card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    return;
+  }
+  isSavingSlides = true;
+  const payloadSlides = structuredClone(draftSlides);
+  socket.emit('host:saveSlides', { quizId: state?.quizId, slides: payloadSlides }, (res) => {
+    isSavingSlides = false;
     if (!res?.ok) {
-      forceEditorSync = false;
       showToast(res?.error || 'Folien konnten nicht gespeichert werden', 'error');
       return;
     }
+    const scrollY = window.scrollY;
+    draftSlides = structuredClone(res.slides || state?.slides || payloadSlides);
     editorDirty = false;
-    syncEditorDirtyUi();
+    forceEditorSync = false;
+    renderHostApp();
+    window.scrollTo(0, scrollY);
     showToast('Folien gespeichert', 'success');
   });
 }
@@ -909,7 +982,7 @@ function buildQuizzesTab() {
 }
 
 function createEmptySlide(type) {
-  const id = `slide-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const id = makeSlideId();
   if (type === 'quiz') {
     return {
       id,
@@ -944,9 +1017,16 @@ function createEmptySlide(type) {
 }
 
 function buildEditorTab() {
-  const newTypeSelect = el('select', { class: 'input editor-type-select', 'aria-label': 'Folientyp zum Hinzufügen' },
-    ...Object.entries(SLIDE_TYPE_LABELS).map(([k, label]) => el('option', { value: k }, label))
+  const newTypeSelect = el('select', {
+    class: 'input editor-type-select',
+    'aria-label': 'Folientyp zum Hinzufügen',
+    onChange: (e) => { editorNewSlideType = e.target.value; }
+  },
+    ...Object.entries(SLIDE_TYPE_LABELS).map(([k, label]) =>
+      el('option', { value: k, selected: k === editorNewSlideType }, label)
+    )
   );
+  newTypeSelect.value = editorNewSlideType;
 
   const setNumIfValid = (rawVal, setter) => {
     if (rawVal === '') return;
@@ -1060,12 +1140,13 @@ function buildEditorTab() {
         class: 'input',
         rows: 4,
         onInput: (e) => {
-          slide.options = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
+          slide.options = e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
           updateOptHint();
           rebuildCorrectSelect();
           markDirty();
         }
-      }, (slide.options || []).join('\n'));
+      });
+      optArea.value = (slide.options || []).join('\n');
       updateOptHint();
 
       extraFields.push(el('div', { class: 'field' },
@@ -1215,19 +1296,21 @@ function buildEditorTab() {
         rankHint.style.color = len < 2 ? 'var(--danger-ink)' : '';
       };
       updateRankHint();
+      const itemsArea = el('textarea', {
+        id: fid('items'),
+        class: 'input',
+        rows: 4,
+        onInput: (e) => {
+          slide.items = e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          updateRankHint();
+          markDirty();
+        }
+      });
+      itemsArea.value = (slide.items || []).join('\n');
       extraFields.push(
         el('div', { class: 'field' },
           el('label', { for: fid('items') }, 'Auswahlpunkte (2 bis 10, einer pro Zeile)'),
-          el('textarea', {
-            id: fid('items'),
-            class: 'input',
-            rows: 4,
-            onInput: (e) => {
-              slide.items = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
-              updateRankHint();
-              markDirty();
-            }
-          }, (slide.items || []).join('\n')),
+          itemsArea,
           rankHint
         ),
         el('div', { class: 'field' }, el('label', { for: fid('max-select') }, 'Max. auswählbare Prioritäten (1 bis 5)'), maxSelectIn)
@@ -1240,19 +1323,21 @@ function buildEditorTab() {
         scaleHint.style.color = len < 1 ? 'var(--danger-ink)' : '';
       };
       updateScaleHint();
+      const stmtsArea = el('textarea', {
+        id: fid('statements'),
+        class: 'input',
+        rows: 4,
+        onInput: (e) => {
+          slide.statements = e.target.value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          updateScaleHint();
+          markDirty();
+        }
+      });
+      stmtsArea.value = (slide.statements || []).join('\n');
       extraFields.push(
         el('div', { class: 'field' },
           el('label', { for: fid('statements') }, 'Aussagen für die Bewertung (1 bis 6, eine pro Zeile)'),
-          el('textarea', {
-            id: fid('statements'),
-            class: 'input',
-            rows: 4,
-            onInput: (e) => {
-              slide.statements = e.target.value.split('\n').map((s) => s.trim()).filter(Boolean);
-              updateScaleHint();
-              markDirty();
-            }
-          }, (slide.statements || []).join('\n')),
+          stmtsArea,
           scaleHint
         ),
         el('div', { class: 'editor-two-col' },
@@ -1298,7 +1383,7 @@ function buildEditorTab() {
             class: 'btn btn--sm btn--ghost',
             onClick: () => {
               const copy = structuredClone(slide);
-              copy.id = `slide-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+              copy.id = makeSlideId();
               draftSlides.splice(idx + 1, 0, copy);
               editorDirty = true;
               renderHostApp();
@@ -1520,7 +1605,23 @@ function renderHostApp() {
   const quizSelect = el('select', {
     class: 'input host-quiz-select',
     'aria-label': 'Aktives Quiz auswählen',
-    onChange: (e) => emitHost('host:selectQuiz', { quizId: e.target.value })
+    onChange: async (e) => {
+      const targetId = e.target.value;
+      if (editorDirty) {
+        const ok = await confirmDialog({
+          title: 'Ungespeicherte Folien-Änderungen verwerfen?',
+          body: 'Du hast ungespeicherte Änderungen im Folien-Editor. Beim Wechsel zu einem anderen Quiz gehen diese verloren.',
+          confirmLabel: 'Änderungen verwerfen',
+          danger: true
+        });
+        if (!ok) {
+          e.target.value = state.quizId;
+          return;
+        }
+        editorDirty = false;
+      }
+      emitHost('host:selectQuiz', { quizId: targetId });
+    }
   },
     ...(state.quizzes || []).map((q) =>
       el('option', { value: q.id, selected: q.id === state.quizId },
@@ -1600,7 +1701,13 @@ function renderHostApp() {
         role: 'tab',
         'aria-selected': String(activeTab === t.id),
         class: `host-tab ${activeTab === t.id ? 'is-active' : ''}`,
-        onClick: () => { activeTab = t.id; renderHostApp(); }
+        onClick: () => {
+          activeTab = t.id;
+          if (activeTab === 'editor' && !editorDirty && state) {
+            draftSlides = structuredClone(state.slides || []);
+          }
+          renderHostApp();
+        }
       },
         el('span', {}, t.label),
         t.count !== null ? el('span', { class: 'host-tab__count' }, String(t.count)) : null

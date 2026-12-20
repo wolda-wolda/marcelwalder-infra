@@ -192,13 +192,14 @@ export async function createAppServer({
     }
   }
 
-  function broadcastAllHostsQuizzes() {
+  function broadcastAllHostsQuizzes(excludeQuizId = null) {
     const metrics = getSystemMetrics();
     for (const socket of io.of('/').sockets.values()) {
       if (socket.data.role === 'host') {
         const q = store.getQuiz(socket.data.quizId) || store.getPrimaryQuiz();
         if (q) {
           socket.data.quizId = q.id;
+          if (excludeQuizId && q.id === excludeQuizId) continue;
           socket.emit('state:host', store.getHostState(q.id, metrics));
         }
       }
@@ -668,7 +669,7 @@ export async function createAppServer({
         const qId = resolveHostTargetQuizId(payload);
         store.renameQuiz(qId, payload?.title);
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -681,7 +682,7 @@ export async function createAppServer({
         const target = store.startSession(resolveHostTargetQuizId(payload));
         broadcastQuizImmediate(target.id);
         broadcastStandbyPlayers();
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(target.id);
         if (typeof ack === 'function') ack({ ok: true, quizId: target.id });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -694,7 +695,7 @@ export async function createAppServer({
         const target = store.startSession(resolveHostTargetQuizId(payload));
         broadcastQuizImmediate(target.id);
         broadcastStandbyPlayers();
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(target.id);
         if (typeof ack === 'function') ack({ ok: true, quizId: target.id });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -709,7 +710,7 @@ export async function createAppServer({
         endQuizSessionForPlayers(qId, 'Die Sitzung wurde von der Moderation beendet.');
         broadcastQuizImmediate(qId);
         broadcastStandbyPlayers();
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true, quizId: qId });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -828,7 +829,7 @@ export async function createAppServer({
         store.kickPlayer(qId, payload?.playerId);
         notifyPlayerSessionReset(qId, payload?.playerId, 'Du wurdest von der Moderation aus dem Quiz entfernt.');
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -842,7 +843,7 @@ export async function createAppServer({
         store.clearAllPlayers(qId);
         notifyPlayerSessionReset(qId, null, 'Alle Teilnehmenden wurden von der Moderation zurückgesetzt.');
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -856,7 +857,7 @@ export async function createAppServer({
         store.startQuiz(qId);
         broadcastQuizImmediate(qId);
         broadcastStandbyPlayers();
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -876,7 +877,7 @@ export async function createAppServer({
           notifyPlayerSessionReset(qId, null, 'Das Quiz wurde komplett neu gestartet.');
         }
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -889,7 +890,7 @@ export async function createAppServer({
         const qId = resolveHostTargetQuizId(payload);
         store.regenerateJoinCode(qId);
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -902,8 +903,8 @@ export async function createAppServer({
         const qId = resolveHostTargetQuizId(payload);
         store.saveSlides(qId, payload?.slides);
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
-        if (typeof ack === 'function') ack({ ok: true });
+        broadcastAllHostsQuizzes(qId);
+        if (typeof ack === 'function') ack({ ok: true, slides: store.getQuiz(qId).slides });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
       }
@@ -915,7 +916,7 @@ export async function createAppServer({
         const qId = resolveHostTargetQuizId(payload);
         store.resetDefaultSlides(qId);
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
@@ -935,7 +936,7 @@ export async function createAppServer({
           notifyPlayerSessionReset(qId, null, 'Die Session wurde von der Moderation zurückgesetzt.');
         }
         broadcastQuizImmediate(qId);
-        broadcastAllHostsQuizzes();
+        broadcastAllHostsQuizzes(qId);
         if (typeof ack === 'function') ack({ ok: true });
       } catch (err) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
