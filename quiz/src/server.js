@@ -1,4 +1,5 @@
 import http from 'node:http';
+import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
@@ -12,6 +13,12 @@ import { QuizStore } from './store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.resolve(__dirname, '../public');
+const PKG = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../package.json'), 'utf8'));
+export const APP_VERSION = String(PKG.version || '0.0.0');
+const RAW_COMMIT = String(process.env.APP_COMMIT || '').trim();
+const APP_COMMIT = /^[a-zA-Z0-9._-]{1,12}$/.test(RAW_COMMIT) ? RAW_COMMIT : '';
+const RAW_BUILD_DATE = String(process.env.APP_BUILD_DATE || '').trim();
+const APP_BUILD_DATE = /^[0-9T:Z.-]{4,32}$/.test(RAW_BUILD_DATE) ? RAW_BUILD_DATE : '';
 const ALLOWED_REACTIONS = new Set(['👏', '❤️', '🔥', '👍', '😂']);
 
 function digestPin(pin) {
@@ -167,7 +174,11 @@ export async function createAppServer({
         beamers: activeBeamers,
         hosts: activeHosts
       },
-      dbSizeKb: Math.round(store.getDbSizeBytes() / 1024)
+      dbSizeKb: Math.round(store.getDbSizeBytes() / 1024),
+      appVersion: APP_VERSION,
+      appCommit: APP_COMMIT || null,
+      appBuildDate: APP_BUILD_DATE || null,
+      nodeVersion: process.version
     };
   }
 
@@ -975,7 +986,8 @@ if (isMain) {
     const lanIp = getLanIp();
     console.log('');
     console.log('=======================================================');
-    console.log('  Live Quiz & Q&A – Server gestartet');
+    const versionLabel = `v${APP_VERSION}${APP_COMMIT ? ` (${APP_COMMIT})` : ''}`;
+    console.log(`  Live Quiz & Q&A ${versionLabel} – Server gestartet`);
     console.log('=======================================================');
     console.log(`  Teilnehmer-Link (Lokal): http://localhost:${port}`);
     if (lanIp) {

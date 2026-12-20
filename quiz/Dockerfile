@@ -10,11 +10,16 @@ COPY public ./public
 
 RUN mkdir -p /app/data && chown -R node:node /app
 
+ARG APP_COMMIT=dev
+ARG APP_BUILD_DATE=""
+
 USER node
 
 ENV NODE_ENV=production
 ENV PORT=3000
 ENV DATA_DIR=/app/data
+ENV APP_COMMIT=$APP_COMMIT
+ENV APP_BUILD_DATE=$APP_BUILD_DATE
 
 EXPOSE 3000
 

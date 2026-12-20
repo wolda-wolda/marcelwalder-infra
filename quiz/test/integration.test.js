@@ -6,6 +6,10 @@ import fs from 'node:fs/promises';
 import { io as ioClient } from 'socket.io-client';
 import { createAppServer } from '../src/server.js';
 
+const { version: expectedVersion } = JSON.parse(
+  await fs.readFile(new URL('../package.json', import.meta.url), 'utf8')
+);
+
 function emitAck(socket, event, payload) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Timeout waiting for ${event}`)), 5000);
@@ -54,6 +58,8 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.ok, true);
+  assert.equal(health.version, undefined);
+  assert.equal(health.appVersion, undefined);
   assert.equal(health.players, undefined);
   assert.equal(health.slides, undefined);
   assert.equal(health.quizzes, undefined);
@@ -65,6 +71,7 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   assert.equal(hostInit.slides.length, 8);
   assert.equal(hostInit.quizzes.length, 1);
   assert.equal(hostInit.autoLeaderboard, true);
+  assert.equal(hostInit.systemMetrics.appVersion, expectedVersion);
 
   const qrRes = await fetch(`${baseUrl}/api/qr`);
   assert.equal(qrRes.headers.get('x-powered-by'), null);
@@ -93,6 +100,8 @@ test('SQLite WAL persistence, multi-quiz rooms, Mentimeter slide types, controls
   const metrics = await metricsRes.json();
   assert.equal(typeof metrics.rssMb, 'number');
   assert.equal(typeof metrics.dbSizeKb, 'number');
+  assert.equal(metrics.appVersion, expectedVersion);
+  assert.equal(metrics.nodeVersion, process.version);
 
   // 2. Connect host, bare beamer (locked), protected beamer (standby), and players
   const host = ioClient(baseUrl, { auth: { role: 'host', pin: '2026' }, transports: ['websocket'] });

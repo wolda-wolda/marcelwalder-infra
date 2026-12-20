@@ -62,8 +62,31 @@
     mode: "0644"
   register: quiz_app_compose_copy
 
+- name: Resolve quiz app git commit SHA from control repo
+  ansible.builtin.command:
+    cmd: git rev-parse --short=7 HEAD
+    chdir: "{{ playbook_dir | dirname | dirname }}"
+  delegate_to: localhost
+  become: false
+  register: quiz_app_git_sha
+  changed_when: false
+  failed_when: false
+
+- name: Resolve quiz app git commit date from control repo
+  ansible.builtin.command:
+    cmd: git log -1 --format=%cs
+    chdir: "{{ playbook_dir | dirname | dirname }}"
+  delegate_to: localhost
+  become: false
+  register: quiz_app_git_date
+  changed_when: false
+  failed_when: false
+
 - name: Build sh-asus-quiz Docker image when source or compose changes
   ansible.builtin.command: docker compose -f /opt/sh-asus-quiz/compose.yml build
+  environment:
+    APP_COMMIT: "{{ (quiz_app_git_sha.stdout | default('') | trim) or 'dev' }}"
+    APP_BUILD_DATE: "{{ (quiz_app_git_date.stdout | default('') | trim) }}"
   when: quiz_app_source_sync.changed or quiz_app_compose_copy.changed
   changed_when: true
 

@@ -1509,6 +1509,17 @@ function buildExportAndSystemTab() {
       el('div', { class: 'metric-card' },
         el('div', { class: 'metric-card__label' }, 'Datenbankgröße'),
         el('div', { class: 'metric-card__val' }, `${m.dbSizeKb ?? 0} KB`)
+      ),
+      el('div', { class: 'metric-card' },
+        el('div', { class: 'metric-card__label' }, 'App-Version'),
+        el('div', { class: 'metric-card__val' }, `v${m.appVersion || '–'}`),
+        el('div', { class: 'meta-row meta-row--divided metric-card__sub' },
+          ...[
+            el('span', { class: 'meta-item tabular' }, m.appCommit && m.appCommit !== 'dev' ? m.appCommit : 'lokal'),
+            m.appBuildDate ? el('span', { class: 'meta-item tabular' }, m.appBuildDate) : null,
+            m.nodeVersion ? el('span', { class: 'meta-item tabular' }, `Node ${m.nodeVersion}`) : null
+          ].filter(Boolean)
+        )
       )
     )
   );
@@ -1583,13 +1594,28 @@ function renderHostApp() {
   const beamerHref = getBeamerUrl(state.quizSlug, state.joinCode);
   const playerHref = '/';
 
+  const vInfo = state.systemMetrics || {};
+  const versionBadge = vInfo.appVersion
+    ? el('span', {
+        class: 'badge tabular',
+        title: [
+          `Version v${vInfo.appVersion}`,
+          vInfo.appCommit ? `Commit ${vInfo.appCommit}` : null,
+          vInfo.appBuildDate ? `Stand ${vInfo.appBuildDate}` : null
+        ].filter(Boolean).join(' · ')
+      }, `v${vInfo.appVersion}`)
+    : null;
+
   const header = el('header', { class: 'host-header' },
     el('div', { class: 'host-header__left' },
       el('div', { class: 'brand' },
-        brandMark(24),
-        el('span', { class: 'brand-wordmark' }, 'Live Quiz'),
-        el('span', { class: 'brand-sep', 'aria-hidden': 'true' }),
-        el('span', { class: 'brand-context' }, 'Host-Studio')
+        ...[
+          brandMark(24),
+          el('span', { class: 'brand-wordmark' }, 'Live Quiz'),
+          el('span', { class: 'brand-sep', 'aria-hidden': 'true' }),
+          el('span', { class: 'brand-context' }, 'Host-Studio'),
+          versionBadge
+        ].filter(Boolean)
       ),
       el('span', { class: 'host-player-readout tabular' },
         icon('users', 16),

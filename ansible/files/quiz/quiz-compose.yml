@@ -2,7 +2,11 @@ services:
   sh-asus-quiz:
     container_name: sh-asus-quiz
     image: sh-asus-quiz:local
-    build: /opt/sh-asus-quiz/app
+    build:
+      context: /opt/sh-asus-quiz/app
+      args:
+        APP_COMMIT: "${APP_COMMIT:-dev}"
+        APP_BUILD_DATE: "${APP_BUILD_DATE:-}"
     restart: unless-stopped
     ports:
       - "127.0.0.1:3002:3000"
