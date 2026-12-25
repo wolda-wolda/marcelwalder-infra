@@ -62,6 +62,16 @@
     owner: root
     group: root
     mode: "0600"
+  notify: Restart mailserver container
+
+- name: Install Docker-Mailserver global before-Sieve script
+  ansible.builtin.copy:
+    src: "{{ (playbook_dir | dirname) }}/files/mailserver/before.dovecot.sieve"
+    dest: /opt/mailserver/config/before.dovecot.sieve
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart mailserver container
 
 - name: Install non-secret Docker-Mailserver config files
   ansible.builtin.copy:
@@ -71,7 +81,6 @@
     group: root
     mode: "0640"
   loop:
-    - before.dovecot.sieve
     - postfix-virtual.cf
 
 - name: Install Docker-Mailserver Postfix main.cf override
