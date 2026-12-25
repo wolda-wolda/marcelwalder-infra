@@ -83,13 +83,10 @@
   loop:
     - postfix-virtual.cf
 
-- name: Install Docker-Mailserver Postfix main.cf override
-  ansible.builtin.copy:
-    src: "{{ (playbook_dir | dirname) }}/files/mailserver/postfix-main.cf"
-    dest: /opt/mailserver/config/postfix-main.cf
-    owner: root
-    group: root
-    mode: "0640"
+- name: Remove obsolete Docker-Mailserver Postfix main.cf override
+  ansible.builtin.file:
+    path: /opt/mailserver/config/postfix-main.cf
+    state: absent
   notify: Restart mailserver container
 
 - name: Ensure placeholder Docker-Mailserver config files exist if missing
