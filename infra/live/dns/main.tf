@@ -19,7 +19,18 @@ data "terraform_remote_state" "prod" {
 }
 
 locals {
-  mail_ip = data.terraform_remote_state.prod.outputs.instance_public_ips["mail"]
+  mail_ip               = data.terraform_remote_state.prod.outputs.instance_public_ips["mail"]
+  return_path_cname     = trimsuffix(try(data.terraform_remote_state.prod.outputs.email_return_path_cname_value, ""), ".")
+  return_path_subdomain = trimsuffix(trimsuffix(try(data.terraform_remote_state.prod.outputs.email_return_path_dns_subdomain, ""), "."), ".${var.domain}")
+
+  return_path_records = local.return_path_cname != "" && local.return_path_subdomain != "" ? {
+    email_return_path_cname = {
+      subdomain = local.return_path_subdomain
+      type      = "CNAME"
+      content   = local.return_path_cname
+      ttl       = 300
+    }
+  } : {}
 
   base_records = {
     apex_a = {
@@ -135,5 +146,5 @@ module "dns" {
   source = "../../modules/dns"
 
   domain  = var.domain
-  records = merge(local.base_records, var.extra_records)
+  records = merge(local.base_records, local.return_path_records, var.extra_records)
 }
