@@ -233,6 +233,16 @@ resource "oci_email_dkim" "dkim1" {
   }
 }
 
+resource "oci_email_email_return_path" "marcelwalder_eu" {
+  parent_resource_id = oci_email_email_domain.marcelwalder_eu.id
+  name               = "fra1.rp.marcelwalder.eu"
+  description        = "Custom return path for marcelwalder.eu in eu-frankfurt-1"
+
+  lifecycle {
+    ignore_changes = [defined_tags]
+  }
+}
+
 resource "oci_email_sender" "this" {
   for_each = local.email_senders
 

@@ -48,6 +48,16 @@ output "dkim_dns_subdomain_name" {
   value       = oci_email_dkim.dkim1.dns_subdomain_name
 }
 
+output "email_return_path_dns_subdomain" {
+  description = "DNS subdomain FQDN for the OCI Email Delivery custom return path."
+  value       = oci_email_email_return_path.marcelwalder_eu.dns_subdomain_name
+}
+
+output "email_return_path_cname_value" {
+  description = "DNS CNAME target for the OCI Email Delivery custom return path."
+  value       = oci_email_email_return_path.marcelwalder_eu.cname_record_value
+}
+
 output "ons_topic_id" {
   description = "OCI ONS notification topic OCID for operational and quota alerts."
   value       = oci_ons_notification_topic.quota_alerts.topic_id

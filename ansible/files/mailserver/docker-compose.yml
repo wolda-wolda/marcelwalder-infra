@@ -23,3 +23,9 @@ services:
     pids_limit: 512
     cap_add:
       - NET_ADMIN
+    healthcheck:
+      test: ["CMD", "dms-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
